@@ -36,6 +36,7 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
   bool boldOn = false;
   int widthScale = 1, heightScale = 1;
 
+  parseLoop:
   while (i < data.length) {
     // DLE EOT (0x10 0x04)
     if (data[i] == 0x10 && i + 2 < data.length && data[i + 1] == 0x04) {
@@ -161,10 +162,12 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
                 'unrecoverable: GS k barcode truncated (length $len).',
               );
               unrecoverable = true;
-              break;
+              break parseLoop;
             }
           } else {
-            i += 2;
+            warnings.add('unrecoverable: GS k barcode header incomplete.');
+            unrecoverable = true;
+            break parseLoop;
           }
           continue;
         case 0x76: // GS v 0 (raster image)
@@ -188,7 +191,7 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
                 'unrecoverable: GS v 0 raster truncated (need $payload bytes).',
               );
               unrecoverable = true;
-              break;
+              break parseLoop;
             }
             i += 8 + payload;
           } else {
@@ -196,7 +199,7 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
               'unrecoverable: GS v 0 raster header incomplete or unsupported.',
             );
             unrecoverable = true;
-            break;
+            break parseLoop;
           }
           continue;
       }
