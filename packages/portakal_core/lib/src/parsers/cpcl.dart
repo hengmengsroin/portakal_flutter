@@ -9,12 +9,14 @@ class CPCLParseResult {
   int widthDots;
   int heightDots;
   int dpi;
+  final List<String> warnings;
 
   CPCLParseResult({
     required this.elements,
     this.widthDots = 0,
     this.heightDots = 0,
     this.dpi = 200,
+    this.warnings = const [],
   });
 }
 
@@ -115,10 +117,107 @@ CPCLParseResult parseCPCL(String code) {
   );
 }
 
+int _skipCpclLineEndings(Uint8List data, int offset) {
+  while (offset < data.length && (data[offset] == 0x0A || data[offset] == 0x0D)) {
+    offset++;
+  }
+  return offset;
+}
+
 /// Parse CPCL from a canonical [Uint8List] using Latin-1 line decoding.
+///
+/// Compressed graphics (`CG`) embed raw bytes after the header line; expanded
+/// graphics (`EG`) keep hex on the header line and need no binary skip.
 CPCLParseResult parseCPCLFromBytes(Uint8List data) {
   if (data.isEmpty) {
     return CPCLParseResult(elements: []);
   }
-  return parseCPCL(latin1.decode(data));
+
+  final warnings = <String>[];
+  final textBuffer = StringBuffer();
+  var offset = 0;
+
+  while (offset < data.length) {
+    offset = _skipCpclLineEndings(data, offset);
+    if (offset >= data.length) break;
+
+    final lineStart = offset;
+    while (offset < data.length &&
+        data[offset] != 0x0A &&
+        data[offset] != 0x0D) {
+      offset++;
+    }
+    final line = latin1.decode(data.sublist(lineStart, offset));
+    offset = _skipCpclLineEndings(data, offset);
+
+    textBuffer.writeln(line);
+    final trimmed = line.trim();
+
+    final cgMatch = RegExp(r'^CG\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*$')
+        .firstMatch(trimmed);
+    if (cgMatch != null) {
+      final bytesPerRow = int.tryParse(cgMatch.group(1)!) ?? 0;
+      final height = int.tryParse(cgMatch.group(2)!) ?? 0;
+      final payload = bytesPerRow * height;
+      warnings.add(
+        'CG compressed graphic payload consumed ($payload bytes) but not shown in preview.',
+      );
+      if (payload > 0) {
+        if (offset + payload > data.length) {
+          warnings.add(
+            'CG payload truncated: expected $payload bytes, '
+            'only ${data.length - offset} available.',
+          );
+          final partial = parseCPCL(textBuffer.toString());
+          return CPCLParseResult(
+            elements: partial.elements,
+            widthDots: partial.widthDots,
+            heightDots: partial.heightDots,
+            dpi: partial.dpi,
+            warnings: warnings,
+          );
+        }
+        offset += payload;
+      }
+      continue;
+    }
+
+    if (trimmed.startsWith('VGRAPHIC ')) {
+      final parts = trimmed.split(RegExp(r'\s+'));
+      if (parts.length >= 5) {
+        final bytesPerRow = int.tryParse(parts[1]) ?? 0;
+        final height = int.tryParse(parts[2]) ?? 0;
+        final payload = bytesPerRow * height;
+        warnings.add(
+          'VGRAPHIC payload consumed ($payload bytes) but not shown in preview.',
+        );
+        if (payload > 0) {
+          if (offset + payload > data.length) {
+            warnings.add('VGRAPHIC payload truncated.');
+            final partial = parseCPCL(textBuffer.toString());
+            return CPCLParseResult(
+              elements: partial.elements,
+              widthDots: partial.widthDots,
+              heightDots: partial.heightDots,
+              dpi: partial.dpi,
+              warnings: warnings,
+            );
+          }
+          offset += payload;
+        }
+      }
+    }
+  }
+
+  final parsed = parseCPCL(textBuffer.toString());
+  if (warnings.isEmpty) {
+    return parsed;
+  }
+  return CPCLParseResult(
+    elements: parsed.elements,
+    widthDots: parsed.widthDots,
+    heightDots: parsed.heightDots,
+    dpi: parsed.dpi,
+    warnings: warnings,
+  );
 }

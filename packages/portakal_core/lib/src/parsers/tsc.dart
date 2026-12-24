@@ -161,9 +161,8 @@ TSPLParseResult parseTSPL(String code) {
 
 /// Parse TSPL/TSPL2 from a canonical [Uint8List] command stream.
 ///
-/// Command lines are decoded with Latin-1 (one byte per character). Raw
-/// `BITMAP` raster payloads are consumed without interpreting payload bytes as
-/// commands (preview reconstruction of bitmap content is not performed here).
+/// Command lines use Latin-1. `BITMAP x,y,widthBytes,height,mode,<payload>` embeds
+/// raw bytes immediately after the fifth header comma (no newline before payload).
 TSPLParseResult parseTSPLFromBytes(Uint8List data) {
   if (data.isEmpty) {
     return TSPLParseResult(commands: [], elements: []);
@@ -174,47 +173,31 @@ TSPLParseResult parseTSPLFromBytes(Uint8List data) {
   var offset = 0;
 
   while (offset < data.length) {
+    offset = _skipTsplLineEndings(data, offset);
+    if (offset >= data.length) break;
+
+    if (_bytesMatchAt(data, offset, 'BITMAP')) {
+      offset = _consumeTsplBitmapAt(
+        data,
+        offset,
+        lineBuffer,
+        streamWarnings,
+      );
+      continue;
+    }
+
     final lineStart = offset;
     while (offset < data.length &&
         data[offset] != 0x0A &&
         data[offset] != 0x0D) {
       offset++;
     }
-    final lineBytes = data.sublist(lineStart, offset);
-    if (offset < data.length && data[offset] == 0x0D) offset++;
-    if (offset < data.length && data[offset] == 0x0A) offset++;
-
-    final line = latin1.decode(lineBytes);
-    lineBuffer.writeln(line);
-
-    final trimmed = line.trim();
-    if (trimmed.isEmpty) continue;
-
-    final cmdName = trimmed.split(RegExp(r'\s+')).first.toUpperCase();
-    if (cmdName == 'BITMAP' && trimmed.contains(' ')) {
-      final parts = trimmed.split(RegExp(r'\s+'));
-      final rest = trimmed.substring(parts[0].length).trim();
-      final cmd = _parseBitmap(rest);
-      final widthBytes = cmd.widthBytes ?? 0;
-      final height = cmd.height ?? 0;
-      final payloadBytes = widthBytes * height;
-      if (payloadBytes > 0) {
-        streamWarnings.add(
-          'BITMAP raster payload consumed but not reconstructed in preview '
-          '(simulated path; not hardware-verified).',
-        );
-        final remaining = data.length - offset;
-        if (remaining < payloadBytes) {
-          streamWarnings.add(
-            'BITMAP payload truncated: expected $payloadBytes bytes, '
-            'only $remaining available after header.',
-          );
-          offset = data.length;
-        } else {
-          offset += payloadBytes;
-        }
-      }
+    if (offset == lineStart) {
+      offset++;
+      continue;
     }
+    lineBuffer.writeln(latin1.decode(data.sublist(lineStart, offset)));
+    offset = _skipTsplLineEndings(data, offset);
   }
 
   final parsed = parseTSPL(lineBuffer.toString());
@@ -229,6 +212,80 @@ TSPLParseResult parseTSPLFromBytes(Uint8List data) {
     dpi: parsed.dpi,
     warnings: [...parsed.warnings, ...streamWarnings],
   );
+}
+
+int _skipTsplLineEndings(Uint8List data, int offset) {
+  while (offset < data.length && (data[offset] == 0x0A || data[offset] == 0x0D)) {
+    offset++;
+  }
+  return offset;
+}
+
+bool _bytesMatchAt(Uint8List data, int offset, String ascii) {
+  if (offset + ascii.length > data.length) return false;
+  for (var i = 0; i < ascii.length; i++) {
+    if (data[offset + i] != ascii.codeUnitAt(i)) return false;
+  }
+  return true;
+}
+
+/// Consumes a `BITMAP` command and inline payload; returns next parse offset.
+int _consumeTsplBitmapAt(
+  Uint8List data,
+  int start,
+  StringBuffer textOut,
+  List<String> warnings,
+) {
+  var i = start + 'BITMAP'.length;
+  if (i < data.length && data[i] == 0x20) i++;
+
+  var commas = 0;
+  while (i < data.length && commas < 5) {
+    final b = data[i];
+    if (b == 0x0A || b == 0x0D) {
+      warnings.add(
+        'BITMAP header malformed: line break before mode field and payload.',
+      );
+      return _skipTsplLineEndings(data, i);
+    }
+    if (b == 0x2C) commas++;
+    i++;
+  }
+  if (commas < 5) {
+    warnings.add('BITMAP header truncated: incomplete comma-separated fields.');
+    return data.length;
+  }
+
+  final payloadStart = i;
+  var headerLatin1 = latin1.decode(data.sublist(start, payloadStart));
+  if (headerLatin1.endsWith(',')) {
+    headerLatin1 = headerLatin1.substring(0, headerLatin1.length - 1);
+  }
+  final spaceIdx = headerLatin1.indexOf(' ');
+  final params = spaceIdx >= 0 ? headerLatin1.substring(spaceIdx + 1).trim() : '';
+  final cmd = _parseBitmap(params);
+  final widthBytes = cmd.widthBytes ?? 0;
+  final height = cmd.height ?? 0;
+  final payloadBytes = widthBytes * height;
+
+  textOut.writeln('BITMAP $params');
+
+  if (payloadBytes > 0) {
+    warnings.add(
+      'BITMAP raster payload consumed ($payloadBytes bytes) but not shown in preview.',
+    );
+    final remaining = data.length - payloadStart;
+    if (remaining < payloadBytes) {
+      warnings.add(
+        'BITMAP payload truncated: expected $payloadBytes bytes, '
+        'only $remaining after header comma.',
+      );
+      return data.length;
+    }
+    i = payloadStart + payloadBytes;
+  }
+
+  return _skipTsplLineEndings(data, i);
 }
 
 /// Simplified parser for web — returns widthDots, heightDots, elements.
@@ -664,6 +721,9 @@ TSPLCommand _parseErase(String rest) {
 
 TSPLCommand _parseBitmap(String rest) {
   final p = rest.split(',').map((s) => s.trim()).toList();
+  if (p.length < 5) {
+    return TSPLCommand('BITMAP', {'raw': rest});
+  }
   return TSPLCommand('BITMAP', {
     'x': int.tryParse(p[0]) ?? 0,
     'y': int.tryParse(p[1]) ?? 0,

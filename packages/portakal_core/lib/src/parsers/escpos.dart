@@ -12,13 +12,20 @@ class ESCPOSCommand {
 class ESCPOSParseResult {
   final List<ESCPOSCommand> commands;
   final List<LabelElement> elements;
-  ESCPOSParseResult({required this.commands, required this.elements});
+  final List<String> warnings;
+
+  ESCPOSParseResult({
+    required this.commands,
+    required this.elements,
+    this.warnings = const [],
+  });
 }
 
 /// Parse ESC/POS binary data.
 ESCPOSParseResult parseESCPOS(Uint8List data) {
   final commands = <ESCPOSCommand>[];
   final elements = <LabelElement>[];
+  final warnings = <String>[];
   int i = 0;
   // State
   String? currentAlign;
@@ -146,7 +153,10 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
               );
               i += 4 + len;
             } else {
-              i += 4;
+              warnings.add(
+                'GS k barcode truncated: length byte $len exceeds remaining stream.',
+              );
+              i = data.length;
             }
           } else {
             i += 2;
@@ -157,6 +167,7 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
             final mode = data[i + 3];
             final bytesPerRow = data[i + 4] | (data[i + 5] << 8);
             final rows = data[i + 6] | (data[i + 7] << 8);
+            final payload = bytesPerRow * rows;
             commands.add(
               ESCPOSCommand(
                 name: 'GS v 0',
@@ -167,8 +178,21 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
                 },
               ),
             );
-            i += 8 + bytesPerRow * rows;
+            if (i + 8 + payload > data.length) {
+              warnings.add(
+                'GS v 0 raster truncated: expected $payload payload bytes, '
+                'only ${data.length - i - 8} available after header.',
+              );
+              i = data.length;
+            } else {
+              i += 8 + payload;
+            }
           } else {
+            if (i + 2 < data.length && data[i + 2] != 0x30) {
+              warnings.add('GS v command variant not supported in parser.');
+            } else {
+              warnings.add('GS v 0 raster header incomplete.');
+            }
             i += 2;
           }
           continue;
@@ -191,8 +215,19 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
       continue;
     }
 
+    if (data[i] == 0x0A || data[i] == 0x0D || data[i] == 0x09) {
+      i++;
+      continue;
+    }
+    warnings.add(
+      'Non-ASCII byte 0x${data[i].toRadixString(16).padLeft(2, '0')} not decoded as text.',
+    );
     i++;
   }
 
-  return ESCPOSParseResult(commands: commands, elements: elements);
+  return ESCPOSParseResult(
+    commands: commands,
+    elements: elements,
+    warnings: warnings,
+  );
 }

@@ -230,15 +230,10 @@ PreviewFromBytesResult _previewTsc(
 ) {
   final parsed = parseTSPLFromBytes(data);
   for (final w in parsed.warnings) {
-    diagnostics.add(
-      PreviewDiagnostic(
-        code: w.contains('truncated') ? 'truncated' : 'unsupported_visual',
-        message: w,
-        command: 'BITMAP',
-      ),
-    );
+    diagnostics.add(_tsplStreamWarningDiagnostic(w));
   }
   _appendTsplCommandDiagnostics(parsed, diagnostics);
+  _appendTsplStateAndJobDiagnostics(parsed, diagnostics);
 
   final width = parsed.widthDots;
   final height = parsed.heightDots;
@@ -272,7 +267,10 @@ PreviewFromBytesResult _previewCpcl(
   double receiptWidthMm,
 ) {
   final parsed = parseCPCLFromBytes(data);
-  _appendCpclLineDiagnostics(latin1.decode(data), diagnostics);
+  for (final w in parsed.warnings) {
+    diagnostics.add(_cpclStreamWarningDiagnostic(w));
+  }
+  _appendCpclLineDiagnostics(_cpclTextForLineScan(data), diagnostics);
 
   final dpi = parsed.dpi;
   final width = parsed.widthDots > 0
@@ -318,8 +316,8 @@ PreviewFromBytesResult _previewEscpos(
   double receiptWidthMm,
 ) {
   const dpi = 203;
-  _appendEscposBinaryDiagnostics(data, diagnostics);
   final parsed = parseESCPOS(data);
+  _mapEscposParserWarnings(parsed, diagnostics);
   _appendEscposCommandDiagnostics(parsed, diagnostics);
 
   final width = toDots(receiptWidthMm, Unit.mm, dpi);
@@ -328,7 +326,7 @@ PreviewFromBytesResult _previewEscpos(
       code: 'approximated',
       message:
           'ESC/POS stream has no label SIZE; canvas width uses '
-          '${receiptWidthMm}mm → $width dots (simulated receipt layout).',
+          '${receiptWidthMm}mm → $width dots (simulated preview layout).',
     ),
   );
 
@@ -386,15 +384,117 @@ PreviewFidelity _fidelityFromDiagnostics(
         d.code == 'empty_input',
   );
   if (hasBlocking) return PreviewFidelity.failed;
-  final hasVisualGap = diagnostics.any(
+  final degradesFidelity = diagnostics.any(
     (d) =>
         d.code == 'unsupported_visual' ||
         d.code == 'unknown_command' ||
         d.code == 'truncated' ||
-        d.code == 'malformed',
+        d.code == 'malformed' ||
+        d.code == 'approximated' ||
+        d.code == 'unapplied_state' ||
+        d.code == 'limitation' ||
+        d.code == 'unsupported_encoding' ||
+        d.code == 'protocol_override',
   );
-  if (noVisualElements || hasVisualGap) return PreviewFidelity.partial;
+  if (noVisualElements || degradesFidelity) return PreviewFidelity.partial;
   return PreviewFidelity.complete;
+}
+
+PreviewDiagnostic _tsplStreamWarningDiagnostic(String message) {
+  var code = 'unsupported_visual';
+  if (message.contains('truncated')) {
+    code = 'truncated';
+  } else if (message.contains('malformed')) {
+    code = 'malformed';
+  }
+  return PreviewDiagnostic(
+    code: code,
+    message: message,
+    command: message.contains('BITMAP') ? 'BITMAP' : null,
+  );
+}
+
+PreviewDiagnostic _cpclStreamWarningDiagnostic(String message) {
+  var code = 'unsupported_visual';
+  if (message.contains('truncated')) code = 'truncated';
+  return PreviewDiagnostic(
+    code: code,
+    message: message,
+    command: message.startsWith('CG') ? 'CG' : 'VGRAPHIC',
+  );
+}
+
+/// Latin-1 text lines only (skips binary `CG`/`VGRAPHIC` payloads) for line diagnostics.
+String _cpclTextForLineScan(Uint8List data) {
+  final buffer = StringBuffer();
+  var offset = 0;
+  while (offset < data.length) {
+    while (offset < data.length &&
+        (data[offset] == 0x0A || data[offset] == 0x0D)) {
+      offset++;
+    }
+    if (offset >= data.length) break;
+    final lineStart = offset;
+    while (offset < data.length &&
+        data[offset] != 0x0A &&
+        data[offset] != 0x0D) {
+      offset++;
+    }
+    final line = latin1.decode(data.sublist(lineStart, offset));
+    buffer.writeln(line);
+    while (offset < data.length &&
+        (data[offset] == 0x0A || data[offset] == 0x0D)) {
+      offset++;
+    }
+    final trimmed = line.trim();
+    final cg = RegExp(r'^CG\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*$')
+        .firstMatch(trimmed);
+    if (cg != null) {
+      final payload =
+          (int.tryParse(cg.group(1)!) ?? 0) * (int.tryParse(cg.group(2)!) ?? 0);
+      if (payload > 0 && offset + payload <= data.length) {
+        offset += payload;
+      }
+    }
+  }
+  return buffer.toString();
+}
+
+void _appendTsplStateAndJobDiagnostics(
+  TSPLParseResult parsed,
+  List<PreviewDiagnostic> diagnostics,
+) {
+  const unapplied = {
+    'DIRECTION': 'Label rotation/mirror not applied in byte-stream preview.',
+    'REFERENCE': 'REFERENCE offset not applied in byte-stream preview.',
+    'SHIFT': 'SHIFT offset not applied in byte-stream preview.',
+    'CODEPAGE': 'CODEPAGE selection not applied to text metrics.',
+    'CLS': 'CLS canvas reset not simulated; elements accumulate in preview.',
+  };
+  for (final cmd in parsed.commands) {
+    final msg = unapplied[cmd.cmd];
+    if (msg != null) {
+      diagnostics.add(
+        PreviewDiagnostic(
+          code: 'unapplied_state',
+          message: msg,
+          command: cmd.cmd,
+        ),
+      );
+    }
+  }
+  final printJobs = parsed.commands.where((c) => c.cmd == 'PRINT').length;
+  if (printJobs > 1) {
+    diagnostics.add(
+      PreviewDiagnostic(
+        code: 'limitation',
+        message:
+            '$printJobs PRINT commands in one buffer; preview treats them as a '
+            'single merged scene. $kPreviewPrintBoundaryNote',
+        command: 'PRINT',
+      ),
+    );
+  }
 }
 
 const _tsplNonVisual = {
@@ -407,12 +507,7 @@ const _tsplNonVisual = {
   'OFFSET',
   'SPEED',
   'DENSITY',
-  'DIRECTION',
-  'REFERENCE',
-  'SHIFT',
   'COUNTRY',
-  'CODEPAGE',
-  'CLS',
   'FEED',
   'BACKFEED',
   'BACKUP',
@@ -474,6 +569,16 @@ const _tsplVisualMapped = {
   'ERASE',
 };
 
+/// Commands handled via [unapplied_state] / job diagnostics only.
+const _tsplStateHandled = {
+  'CLS',
+  'DIRECTION',
+  'REFERENCE',
+  'SHIFT',
+  'CODEPAGE',
+  'PRINT',
+};
+
 void _appendTsplCommandDiagnostics(
   TSPLParseResult parsed,
   List<PreviewDiagnostic> diagnostics,
@@ -490,6 +595,8 @@ void _appendTsplCommandDiagnostics(
       );
       continue;
     }
+    if (_tsplStateHandled.contains(cmd.cmd)) continue;
+
     if (_tsplUnsupportedVisual.contains(cmd.cmd)) {
       final alreadyBitmap = cmd.cmd == 'BITMAP' &&
           diagnostics.any((d) => d.command == 'BITMAP');
@@ -498,8 +605,7 @@ void _appendTsplCommandDiagnostics(
         PreviewDiagnostic(
           code: 'unsupported_visual',
           message:
-              'Command is parsed but not mapped to preview geometry in PREVIEW-02 '
-              '(simulated; full reconstruction pending).',
+              'Command is parsed but not mapped to preview geometry yet (simulated preview).',
           command: cmd.cmd,
         ),
       );
@@ -560,6 +666,31 @@ const _escposNonVisual = {
   'DLE EOT',
 };
 
+void _mapEscposParserWarnings(
+  ESCPOSParseResult parsed,
+  List<PreviewDiagnostic> diagnostics,
+) {
+  for (final w in parsed.warnings) {
+    var code = 'malformed';
+    if (w.contains('truncated')) {
+      code = 'truncated';
+    } else if (w.contains('Non-ASCII')) {
+      code = 'unsupported_encoding';
+    } else if (w.contains('not supported')) {
+      code = 'unsupported_visual';
+    }
+    String? command;
+    if (w.startsWith('GS k')) {
+      command = 'GS k';
+    } else if (w.startsWith('GS v')) {
+      command = 'GS v 0';
+    }
+    diagnostics.add(
+      PreviewDiagnostic(code: code, message: w, command: command),
+    );
+  }
+}
+
 void _appendEscposCommandDiagnostics(
   ESCPOSParseResult parsed,
   List<PreviewDiagnostic> diagnostics,
@@ -567,79 +698,19 @@ void _appendEscposCommandDiagnostics(
   for (final cmd in parsed.commands) {
     if (_escposNonVisual.contains(cmd.name)) continue;
     if (cmd.name == 'GS k' || cmd.name == 'GS v 0') {
+      if (diagnostics.any(
+        (d) => d.command == cmd.name && d.code == 'unsupported_visual',
+      )) {
+        continue;
+      }
       diagnostics.add(
         PreviewDiagnostic(
           code: 'unsupported_visual',
           message:
-              '${cmd.name} is not reconstructed in preview yet (simulated; '
-              'barcode/raster mapping planned).',
+              '${cmd.name} is not shown in preview yet (simulated preview only).',
           command: cmd.name,
         ),
       );
     }
-  }
-}
-
-void _appendEscposBinaryDiagnostics(
-  Uint8List data,
-  List<PreviewDiagnostic> diagnostics,
-) {
-  var i = 0;
-  while (i < data.length) {
-    if (data[i] == 0x1D &&
-        i + 2 < data.length &&
-        data[i + 1] == 0x76 &&
-        data[i + 2] == 0x30) {
-      if (i + 7 >= data.length) {
-        diagnostics.add(
-          PreviewDiagnostic(
-            code: 'truncated',
-            message: 'GS v 0 raster header incomplete.',
-            command: 'GS v 0',
-            offset: i,
-          ),
-        );
-        break;
-      }
-      final bytesPerRow = data[i + 4] | (data[i + 5] << 8);
-      final rows = data[i + 6] | (data[i + 7] << 8);
-      final payload = bytesPerRow * rows;
-      final payloadStart = i + 8;
-      if (payloadStart + payload > data.length) {
-        diagnostics.add(
-          PreviewDiagnostic(
-            code: 'truncated',
-            message:
-                'GS v 0 raster payload truncated (${data.length - payloadStart} of $payload bytes).',
-            command: 'GS v 0',
-            offset: i,
-          ),
-        );
-      }
-      i = payloadStart + payload;
-      continue;
-    }
-    if (data[i] >= 0x20 && data[i] <= 0x7E) {
-      while (i < data.length && data[i] >= 0x20 && data[i] <= 0x7E) {
-        i++;
-      }
-      continue;
-    }
-    if (data[i] == 0x1B || data[i] == 0x1D || data[i] == 0x10) {
-      i++;
-      continue;
-    }
-    if (data[i] < 0x20 && data[i] != 0x0A && data[i] != 0x0D && data[i] != 0x09) {
-      diagnostics.add(
-        PreviewDiagnostic(
-          code: 'malformed',
-          message:
-              'Skipped unsupported control/binary byte 0x${data[i].toRadixString(16).padLeft(2, '0')} '
-              '(not interpreted as text).',
-          offset: i,
-        ),
-      );
-    }
-    i++;
   }
 }

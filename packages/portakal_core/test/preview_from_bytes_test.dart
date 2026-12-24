@@ -24,7 +24,9 @@ PRINT 1
       expect(result.heightDots, closeTo(799, 1));
       expect(result.scene!.items.length, greaterThanOrEqualTo(2));
       expect(
-        result.diagnostics.where((d) => d.command == 'CLS'),
+        result.diagnostics.where(
+          (d) => d.command == 'CLS' && d.code == 'unsupported_visual',
+        ),
         isEmpty,
       );
     });
@@ -79,7 +81,6 @@ PRINT 1
     test('nonvisual TSPL commands are not unsupported', () {
       final data = Uint8List.fromList(latin1.encode('''
 SIZE 40 mm,30 mm
-CLS
 SPEED 4
 PRINT 1
 '''));
@@ -87,6 +88,20 @@ PRINT 1
       expect(
         result.diagnostics.where((d) => d.code == 'unsupported_visual'),
         isEmpty,
+      );
+    });
+
+    test('multiple PRINT reports limitation', () {
+      final data = Uint8List.fromList(latin1.encode('''
+SIZE 40 mm,30 mm
+TEXT 1,1,"2",0,1,1,"A"
+PRINT 1
+PRINT 2
+'''));
+      final result = previewFromBytes(data, protocol: PreviewByteProtocol.tsc);
+      expect(
+        result.diagnostics.any((d) => d.code == 'limitation' && d.command == 'PRINT'),
+        isTrue,
       );
     });
 
@@ -107,9 +122,9 @@ PRINT 1
     });
 
     test('BITMAP binary skipped without misaligned parse', () {
-      final header = latin1.encode('SIZE 40 mm,30 mm\nCLS\nBITMAP 0,0,2,2,0\n');
+      final header = latin1.encode('SIZE 40 mm,30 mm\nCLS\nBITMAP 0,0,2,2,0,');
       final payload = Uint8List.fromList([0xFF, 0x00, 0xAA, 0x55]);
-      final tail = latin1.encode('PRINT 1\n');
+      final tail = latin1.encode('\nPRINT 1\n');
       final data = Uint8List.fromList([...header, ...payload, ...tail]);
 
       final result = previewFromBytes(data, protocol: PreviewByteProtocol.tsc);
@@ -121,7 +136,7 @@ PRINT 1
     });
 
     test('truncated BITMAP payload diagnostic', () {
-      final header = latin1.encode('SIZE 40 mm,30 mm\nBITMAP 0,0,10,10,0\n');
+      final header = latin1.encode('SIZE 40 mm,30 mm\nBITMAP 0,0,10,10,0,');
       final partialPayload = Uint8List(5);
       final data = Uint8List.fromList([...header, ...partialPayload]);
       final result = previewFromBytes(data, protocol: PreviewByteProtocol.tsc);
@@ -199,13 +214,67 @@ PRINT
     test('complete fidelity for mapped TSPL only', () {
       final data = Uint8List.fromList(latin1.encode('''
 SIZE 40 mm,30 mm
-CLS
 TEXT 10,20,"2",0,1,1,"Ok"
 BOX 10,30,200,120,2
 PRINT 1
 '''));
       final result = previewFromBytes(data, protocol: PreviewByteProtocol.tsc);
       expect(result.fidelity, PreviewFidelity.complete);
+    });
+
+    test('ESC/POS binary params do not emit malformed diagnostics', () {
+      final data = Uint8List.fromList([
+        0x1B,
+        0x40,
+        0x1B,
+        0x45,
+        0x01,
+        ...latin1.encode('X'),
+      ]);
+      final result = previewFromBytes(data, protocol: PreviewByteProtocol.escpos);
+      expect(
+        result.diagnostics.where((d) => d.code == 'malformed'),
+        isEmpty,
+      );
+    });
+
+    test('ESC/POS non-ASCII reported as unsupported_encoding', () {
+      final data = Uint8List.fromList([0x1B, 0x40, 0xA0, 0x1B, 0x40]);
+      final result = previewFromBytes(data, protocol: PreviewByteProtocol.escpos);
+      expect(
+        result.diagnostics.any((d) => d.code == 'unsupported_encoding'),
+        isTrue,
+      );
+    });
+
+    test('GS v 0 truncated and unsupported', () {
+      final data = Uint8List.fromList([
+        0x1B,
+        0x40,
+        0x1D,
+        0x76,
+        0x30,
+        0x00,
+        0x04,
+        0x00,
+        0x10,
+        0x00,
+        0x01,
+      ]);
+      final result = previewFromBytes(data, protocol: PreviewByteProtocol.escpos);
+      expect(result.diagnostics.any((d) => d.code == 'truncated'), isTrue);
+      expect(
+        result.diagnostics.any(
+          (d) => d.code == 'unsupported_visual' && d.command == 'GS v 0',
+        ),
+        isTrue,
+      );
+    });
+
+    test('approximated width prevents Complete fidelity on ESC/POS ASCII', () {
+      final data = Uint8List.fromList([0x1B, 0x40, ...latin1.encode('Hi')]);
+      final result = previewFromBytes(data, protocol: PreviewByteProtocol.escpos);
+      expect(result.fidelity, PreviewFidelity.partial);
     });
   });
 }
