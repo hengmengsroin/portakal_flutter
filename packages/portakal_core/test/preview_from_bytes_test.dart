@@ -100,7 +100,7 @@ PRINT 2
       );
     });
 
-    test('unsupported visual TSC BARCODE diagnostic', () {
+    test('TSC BARCODE renders without unsupported_visual diagnostic', () {
       final data = Uint8List.fromList(latin1.encode('''
 SIZE 40 mm,30 mm
 CLS
@@ -109,14 +109,31 @@ PRINT 1
 '''));
       final result = previewFromBytes(data, protocol: PreviewByteProtocol.tsc);
       expect(
-        result.diagnostics.any(
+        result.diagnostics.where(
           (d) => d.code == 'unsupported_visual' && d.command == 'BARCODE',
         ),
+        isEmpty,
+      );
+      expect(
+        result.scene!.items.whereType<PreviewBarcodeItem>().length,
+        equals(1),
+      );
+    });
+
+    test('unsupported barcode symbology emits diagnostic', () {
+      final data = Uint8List.fromList(latin1.encode('''
+SIZE 40 mm,30 mm
+BARCODE 10,10,"MSI",40,1,0,2,4,"1"
+PRINT 1
+'''));
+      final result = previewFromBytes(data, protocol: PreviewByteProtocol.tsc);
+      expect(
+        result.diagnostics.any((d) => d.code == 'unsupported_symbology'),
         isTrue,
       );
     });
 
-    test('BITMAP binary skipped without misaligned parse', () {
+    test('BITMAP binary renders PreviewBitmapItem', () {
       final header = latin1.encode('SIZE 40 mm,30 mm\nCLS\nBITMAP 0,0,2,2,0,');
       final payload = Uint8List.fromList([0xFF, 0x00, 0xAA, 0x55]);
       final tail = latin1.encode('\nPRINT 1\n');
@@ -124,9 +141,12 @@ PRINT 1
 
       final result = previewFromBytes(data, protocol: PreviewByteProtocol.tsc);
       expect(
-        result.diagnostics.any((d) => d.command == 'BITMAP'),
-        isTrue,
+        result.diagnostics.where(
+          (d) => d.code == 'unsupported_visual' && d.command == 'BITMAP',
+        ),
+        isEmpty,
       );
+      expect(result.scene!.items.whereType<PreviewBitmapItem>().length, equals(1));
       expect(result.fidelity, PreviewFidelity.partial);
     });
 

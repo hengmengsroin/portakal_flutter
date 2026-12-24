@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import '../barcode_encoder.dart';
 import '../types.dart';
 
 /// Result of parsing TSC/TSPL code.
@@ -77,6 +78,7 @@ class TSPLCommand {
   dynamic get value => _data['value'];
   int? get widthBytes => _data['widthBytes'] as int?;
   int? get modeInt => _data['mode'] is int ? _data['mode'] as int : null;
+  Uint8List? get bitmapPayload => _data['bitmapPayload'] as Uint8List?;
   int? get radius => _data['radius'] as int?;
   String? get key => _data['key'] as String?;
   String? get filename => _data['filename'] as String?;
@@ -152,7 +154,7 @@ TSPLParseResult parseTSPL(String code) {
       }
 
       // Build elements for preview
-      final el = _commandToElement(cmd);
+      final el = labelElementFromTsplCommand(cmd);
       if (el != null) elements.add(el);
     }
   }
@@ -176,6 +178,7 @@ TSPLParseResult parseTSPLFromBytes(Uint8List data) {
   }
 
   final streamWarnings = <String>[];
+  final bitmapPayloads = <Uint8List>[];
   final lineBuffer = StringBuffer();
   var offset = 0;
   var fatalFraming = false;
@@ -191,6 +194,7 @@ TSPLParseResult parseTSPLFromBytes(Uint8List data) {
         bitmapAt,
         lineBuffer,
         streamWarnings,
+        bitmapPayloads,
       );
       offset = consumed.offset;
       fatalFraming = consumed.fatal;
@@ -221,16 +225,39 @@ TSPLParseResult parseTSPLFromBytes(Uint8List data) {
   }
 
   final parsed = parseTSPL(lineBuffer.toString());
+  final merged = _mergeTsplBitmapPayloads(parsed, bitmapPayloads);
   if (streamWarnings.isEmpty) {
-    return parsed;
+    return merged;
+  }
+  return TSPLParseResult(
+    commands: merged.commands,
+    elements: merged.elements,
+    widthDots: merged.widthDots,
+    heightDots: merged.heightDots,
+    dpi: merged.dpi,
+    warnings: [...merged.warnings, ...streamWarnings],
+  );
+}
+
+TSPLParseResult _mergeTsplBitmapPayloads(
+  TSPLParseResult parsed,
+  List<Uint8List> bitmapPayloads,
+) {
+  if (bitmapPayloads.isEmpty) return parsed;
+  var payloadIdx = 0;
+  for (final cmd in parsed.commands) {
+    if (cmd.cmd == 'BITMAP' && payloadIdx < bitmapPayloads.length) {
+      attachTsplBitmapPayload(cmd, bitmapPayloads[payloadIdx++]);
+    }
   }
   return TSPLParseResult(
     commands: parsed.commands,
-    elements: parsed.elements,
+    elements: tsplCommandsToPreviewElements(parsed.commands),
     widthDots: parsed.widthDots,
     heightDots: parsed.heightDots,
     dpi: parsed.dpi,
-    warnings: [...parsed.warnings, ...streamWarnings],
+    warnings: parsed.warnings,
+    unrecoverableFramingError: parsed.unrecoverableFramingError,
   );
 }
 
@@ -281,6 +308,7 @@ _TsplBitmapConsume _consumeTsplBitmapAt(
   int start,
   StringBuffer textOut,
   List<String> warnings,
+  List<Uint8List> payloadOut,
 ) {
   var i = start;
   while (i < data.length && data[i] == 0x20) {
@@ -356,9 +384,7 @@ _TsplBitmapConsume _consumeTsplBitmapAt(
 
   textOut.writeln('BITMAP $params');
   if (payloadBytes > 0) {
-    warnings.add(
-      'BITMAP raster payload consumed ($payloadBytes bytes) but not shown in preview.',
-    );
+  payloadOut.add(Uint8List.sublistView(data, payloadStart, payloadStart + payloadBytes));
     i = payloadStart + payloadBytes;
   }
 
@@ -961,8 +987,86 @@ TSPLCommand _parseFor(String rest) {
   });
 }
 
-/// Convert a command to a LabelElement for preview.
-LabelElement? _commandToElement(TSPLCommand cmd) {
+/// Split TSPL parameters, respecting quoted strings.
+List<String> _splitParams(String input) {
+  final result = <String>[];
+  final buf = StringBuffer();
+  bool inQuotes = false;
+
+  for (int i = 0; i < input.length; i++) {
+    final ch = input[i];
+    if (ch == '"') {
+      inQuotes = !inQuotes;
+      buf.write(ch);
+    } else if (ch == ',' && !inQuotes) {
+      result.add(buf.toString().trim());
+      buf.clear();
+    } else {
+      buf.write(ch);
+    }
+  }
+  if (buf.isNotEmpty) result.add(buf.toString().trim());
+  return result;
+}
+
+/// Remove surrounding quotes.
+String _unquote(String s) {
+  s = s.trim();
+  if (s.startsWith('"') && s.endsWith('"')) {
+    return s.substring(1, s.length - 1);
+  }
+  return s;
+}
+
+/// Extract quoted filename.
+String _extractQuoted(String s) {
+  final m = RegExp(r'"([^"]*)"').firstMatch(s);
+  return m?.group(1) ?? s.trim();
+}
+
+// --- PREVIEW-03: TSPL command → LabelElement mapping ---
+
+/// Preview-side hints for TSPL commands that mapped with limitations.
+class TsplPreviewMappingNote {
+  final String code;
+  final String command;
+  final String message;
+
+  const TsplPreviewMappingNote({
+    required this.code,
+    required this.command,
+    required this.message,
+  });
+}
+
+void attachTsplBitmapPayload(TSPLCommand cmd, Uint8List payload) {
+  cmd['bitmapPayload'] = Uint8List.fromList(payload);
+}
+
+/// Map one TSPL command to a preview element when supported.
+LabelElement? labelElementFromTsplCommand(TSPLCommand cmd) =>
+    _tsplCommandToPreviewElement(cmd);
+
+/// Build preview [LabelElement]s from parsed TSPL commands (PREVIEW-03).
+List<LabelElement> tsplCommandsToPreviewElements(List<TSPLCommand> commands) {
+  final elements = <LabelElement>[];
+  for (final cmd in commands) {
+    final el = _tsplCommandToPreviewElement(cmd);
+    if (el != null) elements.add(el);
+  }
+  return elements;
+}
+
+/// Notes for diagnostics (unsupported symbology, compositing modes, etc.).
+List<TsplPreviewMappingNote> tsplPreviewMappingNotes(List<TSPLCommand> commands) {
+  final notes = <TsplPreviewMappingNote>[];
+  for (final cmd in commands) {
+    notes.addAll(_notesForTsplPreviewCommand(cmd));
+  }
+  return notes;
+}
+
+LabelElement? _tsplCommandToPreviewElement(TSPLCommand cmd) {
   switch (cmd.cmd) {
     case 'TEXT':
       if (cmd.content == null) return null;
@@ -1043,44 +1147,189 @@ LabelElement? _commandToElement(TSPLCommand cmd) {
           height: cmd.height ?? 0,
         ),
       );
+    case 'BARCODE':
+      return _tsplBarcodeElement(cmd);
+    case 'QRCODE':
+      return _tsplQrcodeElement(cmd);
+    case 'BITMAP':
+      return _tsplBitmapElement(cmd);
     default:
       return null;
   }
 }
 
-/// Split TSPL parameters, respecting quoted strings.
-List<String> _splitParams(String input) {
-  final result = <String>[];
-  final buf = StringBuffer();
-  bool inQuotes = false;
-
-  for (int i = 0; i < input.length; i++) {
-    final ch = input[i];
-    if (ch == '"') {
-      inQuotes = !inQuotes;
-      buf.write(ch);
-    } else if (ch == ',' && !inQuotes) {
-      result.add(buf.toString().trim());
-      buf.clear();
-    } else {
-      buf.write(ch);
-    }
+List<TsplPreviewMappingNote> _notesForTsplPreviewCommand(TSPLCommand cmd) {
+  switch (cmd.cmd) {
+    case 'BARCODE':
+      if (cmd.raw != null) {
+        return [
+          const TsplPreviewMappingNote(
+            code: 'malformed',
+            command: 'BARCODE',
+            message: 'BARCODE command could not be parsed; not shown in preview.',
+          ),
+        ];
+      }
+      final type = cmd.typeStr ?? '';
+      final content = cmd.content ?? '';
+      if (type.isEmpty || content.isEmpty) {
+        return [
+          const TsplPreviewMappingNote(
+            code: 'malformed',
+            command: 'BARCODE',
+            message: 'BARCODE missing type or content.',
+          ),
+        ];
+      }
+      if (BarcodeEncoder.encode(type, content) == null) {
+        return [
+          TsplPreviewMappingNote(
+            code: 'unsupported_symbology',
+            command: 'BARCODE',
+            message:
+                'Symbology "$type" is not encoded for preview (placeholder shown).',
+          ),
+        ];
+      }
+      return const [];
+    case 'QRCODE':
+      if (cmd.raw != null) {
+        return [
+          const TsplPreviewMappingNote(
+            code: 'malformed',
+            command: 'QRCODE',
+            message: 'QRCODE command could not be parsed.',
+          ),
+        ];
+      }
+      final mode = (cmd.mode ?? 'A').toUpperCase();
+      if (mode != 'A' && mode != 'M') {
+        return [
+          TsplPreviewMappingNote(
+            code: 'unsupported_visual',
+            command: 'QRCODE',
+            message: 'QRCODE mode "$mode" is not supported in preview.',
+          ),
+        ];
+      }
+      if (mode == 'M') {
+        return [
+          const TsplPreviewMappingNote(
+            code: 'limitation',
+            command: 'QRCODE',
+            message:
+                'Manual QRCODE mode (M) approximated as auto (A) in preview.',
+          ),
+        ];
+      }
+      return const [];
+    case 'BITMAP':
+      if (cmd.raw != null) {
+        return [
+          const TsplPreviewMappingNote(
+            code: 'malformed',
+            command: 'BITMAP',
+            message: 'BITMAP header invalid.',
+          ),
+        ];
+      }
+      final mode = cmd.modeInt ?? 0;
+      if (mode != 0) {
+        return [
+          TsplPreviewMappingNote(
+            code: 'unsupported_compositing',
+            command: 'BITMAP',
+            message:
+                'BITMAP drawing mode $mode (OR/XOR) is drawn as overwrite (0) '
+                'in preview; compositing not simulated.',
+          ),
+        ];
+      }
+      if (cmd.bitmapPayload == null) {
+        return [
+          const TsplPreviewMappingNote(
+            code: 'unsupported_visual',
+            command: 'BITMAP',
+            message:
+                'BITMAP has no inline payload in this context (text parse only).',
+          ),
+        ];
+      }
+      return const [];
+    default:
+      return const [];
   }
-  if (buf.isNotEmpty) result.add(buf.toString().trim());
-  return result;
 }
 
-/// Remove surrounding quotes.
-String _unquote(String s) {
-  s = s.trim();
-  if (s.startsWith('"') && s.endsWith('"')) {
-    return s.substring(1, s.length - 1);
-  }
-  return s;
+BarcodeElement? _tsplBarcodeElement(TSPLCommand cmd) {
+  if (cmd.raw != null) return null;
+  final type = cmd.typeStr;
+  final content = cmd.content;
+  if (type == null || content == null) return null;
+  return BarcodeElement(
+    content: content,
+    options: BarcodeOptions(
+      x: cmd.x ?? 0,
+      y: cmd.y ?? 0,
+      type: type,
+      height: cmd.height ?? 40,
+      readable: cmd.readable,
+      rotation: cmd.rotation,
+      narrow: cmd.narrow,
+      wide: cmd.wide,
+      alignment: cmd.alignment,
+    ),
+  );
 }
 
-/// Extract quoted filename.
-String _extractQuoted(String s) {
-  final m = RegExp(r'"([^"]*)"').firstMatch(s);
-  return m?.group(1) ?? s.trim();
+QRCodeElement? _tsplQrcodeElement(TSPLCommand cmd) {
+  if (cmd.raw != null) return null;
+  return QRCodeElement(
+    content: cmd.content ?? '',
+    options: QRCodeOptions(
+      x: cmd.x ?? 0,
+      y: cmd.y ?? 0,
+      eccLevel: cmd.ecc,
+      cellWidth: cmd.cellWidth,
+      mode: cmd.mode,
+      rotation: cmd.rotation,
+      model: cmd.model,
+      mask: cmd.mask,
+    ),
+  );
+}
+
+ImageElement? _tsplBitmapElement(TSPLCommand cmd) {
+  if (cmd.raw != null) return null;
+  final bmp = monochromeBitmapFromTsplCommand(cmd);
+  if (bmp == null) return null;
+  return ImageElement(
+    bitmap: bmp,
+    options: ImageOptions(
+      x: cmd.x,
+      y: cmd.y,
+      width: bmp.width,
+      height: bmp.height,
+    ),
+  );
+}
+
+/// Decode TSPL BITMAP payload bytes into a [MonochromeBitmap] when payload is present.
+MonochromeBitmap? monochromeBitmapFromTsplCommand(TSPLCommand cmd) {
+  final payload = cmd.bitmapPayload;
+  if (payload == null) return null;
+  final widthBytes = cmd.widthBytes ?? 0;
+  final height = cmd.height ?? 0;
+  if (widthBytes <= 0 || height <= 0) return null;
+  final expected = widthBytes * height;
+  if (payload.length < expected) return null;
+  final data = payload.length == expected
+      ? payload
+      : Uint8List.sublistView(payload, 0, expected);
+  return MonochromeBitmap(
+    data: data,
+    width: widthBytes * 8,
+    height: height,
+    bytesPerRow: widthBytes,
+  );
 }

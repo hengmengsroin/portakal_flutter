@@ -1,3 +1,10 @@
+## 1.2.3
+
+### Added (PREVIEW-03)
+- **TSPL preview mapping** — `BITMAP` inline payloads (byte-safe framing from PREVIEW-02) decode to `ImageElement` / `PreviewBitmapItem`; `BARCODE` and `QRCODE` map to encoder-backed preview items.
+- **ESC/POS preview** — `GS v 0` raster and `GS k` 1D barcodes (common symbologies) render in receipt-layout preview.
+- **Diagnostics** — `unsupported_symbology`, `unsupported_compositing` (BITMAP OR/XOR modes, GS v 0 non-normal modes); `unsupported_visual` removed for commands that are actually rendered.
+
 ## 1.2.2
 
 ### Added
