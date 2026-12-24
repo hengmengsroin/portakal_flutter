@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import '../types.dart';
 
 /// Result of parsing CPCL code.
@@ -110,4 +113,12 @@ CPCLParseResult parseCPCL(String code) {
     heightDots: heightDots,
     dpi: dpi,
   );
+}
+
+/// Parse CPCL from a canonical [Uint8List] using Latin-1 line decoding.
+CPCLParseResult parseCPCLFromBytes(Uint8List data) {
+  if (data.isEmpty) {
+    return CPCLParseResult(elements: []);
+  }
+  return parseCPCL(latin1.decode(data));
 }

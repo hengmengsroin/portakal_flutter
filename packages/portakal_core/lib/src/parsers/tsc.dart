@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import '../types.dart';
 
 /// Result of parsing TSC/TSPL code.
@@ -156,8 +159,83 @@ TSPLParseResult parseTSPL(String code) {
   );
 }
 
+/// Parse TSPL/TSPL2 from a canonical [Uint8List] command stream.
+///
+/// Command lines are decoded with Latin-1 (one byte per character). Raw
+/// `BITMAP` raster payloads are consumed without interpreting payload bytes as
+/// commands (preview reconstruction of bitmap content is not performed here).
+TSPLParseResult parseTSPLFromBytes(Uint8List data) {
+  if (data.isEmpty) {
+    return TSPLParseResult(commands: [], elements: []);
+  }
+
+  final streamWarnings = <String>[];
+  final lineBuffer = StringBuffer();
+  var offset = 0;
+
+  while (offset < data.length) {
+    final lineStart = offset;
+    while (offset < data.length &&
+        data[offset] != 0x0A &&
+        data[offset] != 0x0D) {
+      offset++;
+    }
+    final lineBytes = data.sublist(lineStart, offset);
+    if (offset < data.length && data[offset] == 0x0D) offset++;
+    if (offset < data.length && data[offset] == 0x0A) offset++;
+
+    final line = latin1.decode(lineBytes);
+    lineBuffer.writeln(line);
+
+    final trimmed = line.trim();
+    if (trimmed.isEmpty) continue;
+
+    final cmdName = trimmed.split(RegExp(r'\s+')).first.toUpperCase();
+    if (cmdName == 'BITMAP' && trimmed.contains(' ')) {
+      final parts = trimmed.split(RegExp(r'\s+'));
+      final rest = trimmed.substring(parts[0].length).trim();
+      final cmd = _parseBitmap(rest);
+      final widthBytes = cmd.widthBytes ?? 0;
+      final height = cmd.height ?? 0;
+      final payloadBytes = widthBytes * height;
+      if (payloadBytes > 0) {
+        streamWarnings.add(
+          'BITMAP raster payload consumed but not reconstructed in preview '
+          '(simulated path; not hardware-verified).',
+        );
+        final remaining = data.length - offset;
+        if (remaining < payloadBytes) {
+          streamWarnings.add(
+            'BITMAP payload truncated: expected $payloadBytes bytes, '
+            'only $remaining available after header.',
+          );
+          offset = data.length;
+        } else {
+          offset += payloadBytes;
+        }
+      }
+    }
+  }
+
+  final parsed = parseTSPL(lineBuffer.toString());
+  if (streamWarnings.isEmpty) {
+    return parsed;
+  }
+  return TSPLParseResult(
+    commands: parsed.commands,
+    elements: parsed.elements,
+    widthDots: parsed.widthDots,
+    heightDots: parsed.heightDots,
+    dpi: parsed.dpi,
+    warnings: [...parsed.warnings, ...streamWarnings],
+  );
+}
+
 /// Simplified parser for web — returns widthDots, heightDots, elements.
 TSPLParseResult parseTSC(String code) => parseTSPL(code);
+
+/// Byte stream alias for [parseTSPLFromBytes].
+TSPLParseResult parseTSCFromBytes(Uint8List data) => parseTSPLFromBytes(data);
 
 TSPLCommand? _parseTSPLLine(String line, List<String> lines, int lineIdx) {
   // Labels (ending with :)

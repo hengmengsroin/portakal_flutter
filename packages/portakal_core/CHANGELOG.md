@@ -1,3 +1,9 @@
+## 1.2.2
+
+### Added
+- **`previewFromBytes`** — Public API to build a `PreviewScene` from TSC/TSPL, CPCL, or ESC/POS `Uint8List` streams with protocol auto-detect or explicit override, fidelity classification, and structured diagnostics (simulated preview; not hardware-verified).
+- **`parseTSPLFromBytes` / `parseCPCLFromBytes`** — Latin-1 byte entry points; TSPL path consumes raw `BITMAP` payloads without misaligned command parsing.
+
 ## 1.2.1
 
 ### Documentation & Attribution
