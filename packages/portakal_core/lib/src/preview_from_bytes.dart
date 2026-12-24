@@ -344,6 +344,9 @@ PreviewFromBytesResult _previewEscpos(
   const dpi = 203;
   final parsed = parseESCPOS(data);
   _mapEscposParserWarnings(parsed, diagnostics);
+  if (parsed.unrecoverableFramingError) {
+    return _framingFailedResult(diagnostics, protocol);
+  }
   _appendEscposCommandDiagnostics(parsed, diagnostics);
 
   final width = toDots(receiptWidthMm, Unit.mm, dpi);
@@ -411,6 +414,7 @@ PreviewFidelity _fidelityFromDiagnostics(
         d.code == 'framing_error',
   );
   if (hasBlocking) return PreviewFidelity.failed;
+  // Valid empty label (e.g. SIZE/PRINT only): Partial with an empty scene, not Failed.
   final degradesFidelity = diagnostics.any(
     (d) =>
         d.code == 'unsupported_visual' ||
@@ -450,10 +454,14 @@ PreviewDiagnostic _tsplStreamWarningDiagnostic(String message) {
 
 PreviewDiagnostic _cpclStreamWarningDiagnostic(String message) {
   if (message.startsWith('unrecoverable:')) {
+    final body = message.substring('unrecoverable:'.length).trim();
+    final command = body.toUpperCase().startsWith('VGRAPHIC')
+        ? 'VGRAPHIC'
+        : 'CG';
     return PreviewDiagnostic(
       code: 'framing_error',
-      message: message.substring('unrecoverable:'.length).trim(),
-      command: message.contains('VGRAPHIC') ? 'VGRAPHIC' : 'CG',
+      message: body,
+      command: command,
     );
   }
   var code = 'unsupported_visual';
@@ -681,6 +689,19 @@ void _mapEscposParserWarnings(
   List<PreviewDiagnostic> diagnostics,
 ) {
   for (final w in parsed.warnings) {
+    if (w.startsWith('unrecoverable:')) {
+      final body = w.substring('unrecoverable:'.length).trim();
+      String? command;
+      if (body.startsWith('GS k')) {
+        command = 'GS k';
+      } else if (body.startsWith('GS v')) {
+        command = 'GS v 0';
+      }
+      diagnostics.add(
+        PreviewDiagnostic(code: 'framing_error', message: body, command: command),
+      );
+      continue;
+    }
     var code = 'malformed';
     if (w.contains('truncated')) {
       code = 'truncated';

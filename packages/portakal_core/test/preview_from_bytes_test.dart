@@ -253,10 +253,11 @@ PRINT 1
       );
     });
 
-    test('GS v 0 truncated and unsupported', () {
+    test('GS v 0 truncated framing fails with null scene', () {
       final data = Uint8List.fromList([
         0x1B,
         0x40,
+        ...latin1.encode('Before'),
         0x1D,
         0x76,
         0x30,
@@ -268,13 +269,19 @@ PRINT 1
         0x01,
       ]);
       final result = previewFromBytes(data, protocol: PreviewByteProtocol.escpos);
-      expect(result.diagnostics.any((d) => d.code == 'truncated'), isTrue);
-      expect(
-        result.diagnostics.any(
-          (d) => d.code == 'unsupported_visual' && d.command == 'GS v 0',
-        ),
-        isTrue,
+      expect(result.fidelity, PreviewFidelity.failed);
+      expect(result.scene, isNull);
+      expect(result.diagnostics.any((d) => d.code == 'framing_error'), isTrue);
+    });
+
+    test('blank TSC label is Partial not Failed', () {
+      final data = Uint8List.fromList(
+        latin1.encode('SIZE 40 mm,30 mm\nPRINT 1\n'),
       );
+      final result = previewFromBytes(data, protocol: PreviewByteProtocol.tsc);
+      expect(result.fidelity, PreviewFidelity.partial);
+      expect(result.scene, isNotNull);
+      expect(result.scene!.items, isEmpty);
     });
 
     test('approximated width prevents Complete fidelity on ESC/POS ASCII', () {

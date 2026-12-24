@@ -14,10 +14,13 @@ class ESCPOSParseResult {
   final List<LabelElement> elements;
   final List<String> warnings;
 
+  final bool unrecoverableFramingError;
+
   ESCPOSParseResult({
     required this.commands,
     required this.elements,
     this.warnings = const [],
+    this.unrecoverableFramingError = false,
   });
 }
 
@@ -26,6 +29,7 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
   final commands = <ESCPOSCommand>[];
   final elements = <LabelElement>[];
   final warnings = <String>[];
+  var unrecoverable = false;
   int i = 0;
   // State
   String? currentAlign;
@@ -154,9 +158,10 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
               i += 4 + len;
             } else {
               warnings.add(
-                'GS k barcode truncated: length byte $len exceeds remaining stream.',
+                'unrecoverable: GS k barcode truncated (length $len).',
               );
-              i = data.length;
+              unrecoverable = true;
+              break;
             }
           } else {
             i += 2;
@@ -180,20 +185,18 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
             );
             if (i + 8 + payload > data.length) {
               warnings.add(
-                'GS v 0 raster truncated: expected $payload payload bytes, '
-                'only ${data.length - i - 8} available after header.',
+                'unrecoverable: GS v 0 raster truncated (need $payload bytes).',
               );
-              i = data.length;
-            } else {
-              i += 8 + payload;
+              unrecoverable = true;
+              break;
             }
+            i += 8 + payload;
           } else {
-            if (i + 2 < data.length && data[i + 2] != 0x30) {
-              warnings.add('GS v command variant not supported in parser.');
-            } else {
-              warnings.add('GS v 0 raster header incomplete.');
-            }
-            i += 2;
+            warnings.add(
+              'unrecoverable: GS v 0 raster header incomplete or unsupported.',
+            );
+            unrecoverable = true;
+            break;
           }
           continue;
       }
@@ -227,7 +230,8 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
 
   return ESCPOSParseResult(
     commands: commands,
-    elements: elements,
+    elements: unrecoverable ? const [] : elements,
     warnings: warnings,
+    unrecoverableFramingError: unrecoverable,
   );
 }

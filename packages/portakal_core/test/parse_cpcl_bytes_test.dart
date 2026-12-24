@@ -5,34 +5,42 @@ import 'package:portakal_core/portakal_core.dart';
 import 'package:test/test.dart';
 
 void main() {
-  group('parseCPCLFromBytes CG framing', () {
-    test('consumes binary after header line terminator; payload may start with 0x0D', () {
-      final header = ascii.encode('! 0 200 200 400 1\r\nCG 2 2 10 10\r\n');
-      final payload = Uint8List.fromList([0x0D, 0x0A, 0xFF, 0x00]);
-      final tail = ascii.encode('PRINT\r\n');
-      final data = Uint8List.fromList([...header, ...payload, ...tail]);
+  group('parseCPCLFromBytes binary graphics (PREVIEW-02C)', () {
+    test('CG stops parse; trailing TEXT cannot masquerade', () {
+      final header = ascii.encode('! 0 200 200 400 1\r\n');
+      final cg = ascii.encode('CG 2 2 10 10\r\n');
+      final binary = Uint8List.fromList([0x0D, 0x0A, 0xFF]);
+      final fake = ascii.encode('TEXT 4 0 0 0\r\nHello\r\nPRINT\r\n');
+      final data = Uint8List.fromList([...header, ...cg, ...binary, ...fake]);
 
-      final parsed = parseCPCLFromBytes(data);
-      expect(parsed.unrecoverableFramingError, isFalse);
-      expect(parsed.scannedText, contains('CG 2 2 10 10'));
-      expect(parsed.warnings.any((w) => w.contains('CG compressed')), isTrue);
-
-      final preview = previewFromBytes(data, protocol: PreviewByteProtocol.cpcl);
-      expect(preview.fidelity, isNot(PreviewFidelity.failed));
-    });
-
-    test('truncated CG payload is unrecoverable', () {
-      final data = Uint8List.fromList([
-        ...ascii.encode('! 0 200 200 400 1\r\nCG 10 10 0 0\r\n'),
-        ...Uint8List(3),
-      ]);
       final parsed = parseCPCLFromBytes(data);
       expect(parsed.unrecoverableFramingError, isTrue);
       expect(parsed.elements, isEmpty);
+      expect(parsed.scannedText, isNot(contains('Hello')));
 
       final preview = previewFromBytes(data, protocol: PreviewByteProtocol.cpcl);
-      expect(preview.scene, isNull);
       expect(preview.fidelity, PreviewFidelity.failed);
+      expect(preview.scene, isNull);
+    });
+
+    test('VGRAPHIC unsupported fails safe', () {
+      final data = ascii.encode('! 0 200 200 400 1\r\nVGRAPHIC 8 64 0 0\r\n');
+      final parsed = parseCPCLFromBytes(data);
+      expect(parsed.unrecoverableFramingError, isTrue);
+
+      final preview = previewFromBytes(data, protocol: PreviewByteProtocol.cpcl);
+      expect(
+        preview.diagnostics.any((d) => d.code == 'framing_error'),
+        isTrue,
+      );
+    });
+
+    test('EG hex line still parses (no binary skip)', () {
+      final data = ascii.encode(
+        '! 0 200 200 400 1\r\nPAGE-WIDTH 576\r\nEG 2 2 10 15 AA55\r\nPRINT\r\n',
+      );
+      final parsed = parseCPCLFromBytes(data);
+      expect(parsed.unrecoverableFramingError, isFalse);
     });
   });
 }
