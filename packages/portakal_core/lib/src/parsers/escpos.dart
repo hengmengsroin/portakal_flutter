@@ -12,19 +12,31 @@ class ESCPOSCommand {
 class ESCPOSParseResult {
   final List<ESCPOSCommand> commands;
   final List<LabelElement> elements;
-  ESCPOSParseResult({required this.commands, required this.elements});
+  final List<String> warnings;
+
+  final bool unrecoverableFramingError;
+
+  ESCPOSParseResult({
+    required this.commands,
+    required this.elements,
+    this.warnings = const [],
+    this.unrecoverableFramingError = false,
+  });
 }
 
 /// Parse ESC/POS binary data.
 ESCPOSParseResult parseESCPOS(Uint8List data) {
   final commands = <ESCPOSCommand>[];
   final elements = <LabelElement>[];
+  final warnings = <String>[];
+  var unrecoverable = false;
   int i = 0;
   // State
   String? currentAlign;
   bool boldOn = false;
   int widthScale = 1, heightScale = 1;
 
+  parseLoop:
   while (i < data.length) {
     // DLE EOT (0x10 0x04)
     if (data[i] == 0x10 && i + 2 < data.length && data[i + 1] == 0x04) {
@@ -146,10 +158,16 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
               );
               i += 4 + len;
             } else {
-              i += 4;
+              warnings.add(
+                'unrecoverable: GS k barcode truncated (length $len).',
+              );
+              unrecoverable = true;
+              break parseLoop;
             }
           } else {
-            i += 2;
+            warnings.add('unrecoverable: GS k barcode header incomplete.');
+            unrecoverable = true;
+            break parseLoop;
           }
           continue;
         case 0x76: // GS v 0 (raster image)
@@ -157,6 +175,7 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
             final mode = data[i + 3];
             final bytesPerRow = data[i + 4] | (data[i + 5] << 8);
             final rows = data[i + 6] | (data[i + 7] << 8);
+            final payload = bytesPerRow * rows;
             commands.add(
               ESCPOSCommand(
                 name: 'GS v 0',
@@ -167,9 +186,20 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
                 },
               ),
             );
-            i += 8 + bytesPerRow * rows;
+            if (i + 8 + payload > data.length) {
+              warnings.add(
+                'unrecoverable: GS v 0 raster truncated (need $payload bytes).',
+              );
+              unrecoverable = true;
+              break parseLoop;
+            }
+            i += 8 + payload;
           } else {
-            i += 2;
+            warnings.add(
+              'unrecoverable: GS v 0 raster header incomplete or unsupported.',
+            );
+            unrecoverable = true;
+            break parseLoop;
           }
           continue;
       }
@@ -191,8 +221,20 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
       continue;
     }
 
+    if (data[i] == 0x0A || data[i] == 0x0D || data[i] == 0x09) {
+      i++;
+      continue;
+    }
+    warnings.add(
+      'Non-ASCII byte 0x${data[i].toRadixString(16).padLeft(2, '0')} not decoded as text.',
+    );
     i++;
   }
 
-  return ESCPOSParseResult(commands: commands, elements: elements);
+  return ESCPOSParseResult(
+    commands: commands,
+    elements: unrecoverable ? const [] : elements,
+    warnings: warnings,
+    unrecoverableFramingError: unrecoverable,
+  );
 }

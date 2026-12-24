@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import '../types.dart';
 
 /// Result of parsing CPCL code.
@@ -6,12 +9,21 @@ class CPCLParseResult {
   int widthDots;
   int heightDots;
   int dpi;
+  final List<String> warnings;
+
+  /// Text lines collected during byte scan (excludes binary graphic payloads).
+  final String scannedText;
+
+  final bool unrecoverableFramingError;
 
   CPCLParseResult({
     required this.elements,
     this.widthDots = 0,
     this.heightDots = 0,
     this.dpi = 200,
+    this.warnings = const [],
+    this.scannedText = '',
+    this.unrecoverableFramingError = false,
   });
 }
 
@@ -109,5 +121,68 @@ CPCLParseResult parseCPCL(String code) {
     widthDots: widthDots,
     heightDots: heightDots,
     dpi: dpi,
+  );
+}
+
+/// Parse CPCL from a canonical [Uint8List] using Latin-1 line decoding.
+///
+/// Binary `CG` / `VGRAPHIC` graphics stop parsing (unsupported until PREVIEW-05).
+/// `EG` expanded graphics remain ASCII hex on one line.
+CPCLParseResult parseCPCLFromBytes(Uint8List data) {
+  if (data.isEmpty) {
+    return CPCLParseResult(elements: []);
+  }
+
+  final warnings = <String>[];
+  final textBuffer = StringBuffer();
+  var offset = 0;
+
+  while (offset < data.length) {
+    while (offset < data.length &&
+        (data[offset] == 0x0A || data[offset] == 0x0D)) {
+      offset++;
+    }
+    if (offset >= data.length) break;
+
+    final lineStart = offset;
+    while (offset < data.length &&
+        data[offset] != 0x0A &&
+        data[offset] != 0x0D) {
+      offset++;
+    }
+    final line = latin1.decode(data.sublist(lineStart, offset));
+
+    textBuffer.writeln(line);
+    final trimmed = line.trim();
+
+    if (RegExp(r'^(CG|VGRAPHIC)\s+', caseSensitive: false).hasMatch(trimmed)) {
+      final cmd = trimmed.split(RegExp(r'\s+')).first.toUpperCase();
+      warnings.add(
+        'unrecoverable: $cmd binary graphic unsupported in byte-stream preview '
+        '(framing deferred to PREVIEW-05).',
+      );
+      return _cpclFatal(textBuffer, warnings);
+    }
+  }
+
+  final scanned = textBuffer.toString();
+  final parsed = parseCPCL(scanned);
+  return CPCLParseResult(
+    elements: parsed.elements,
+    widthDots: parsed.widthDots,
+    heightDots: parsed.heightDots,
+    dpi: parsed.dpi,
+    warnings: warnings,
+    scannedText: scanned,
+  );
+}
+
+CPCLParseResult _cpclFatal(StringBuffer textBuffer, List<String> warnings) {
+  final scanned = textBuffer.toString();
+  return CPCLParseResult(
+    elements: const [],
+    warnings: warnings,
+    scannedText: scanned,
+    unrecoverableFramingError: true,
   );
 }

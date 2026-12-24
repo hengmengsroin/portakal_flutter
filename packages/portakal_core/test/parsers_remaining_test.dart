@@ -250,5 +250,29 @@ void main() {
       final cmd = result.commands.firstWhere((c) => c.name == 'ESC t');
       expect(cmd.params['codePage'], equals(19));
     });
+
+    test('incomplete GS k header is unrecoverable and stops parse loop', () {
+      final bytes = [
+        0x1B,
+        0x40,
+        ...'OK'.codeUnits,
+        0x1D,
+        0x6B,
+        ...'AFTER'.codeUnits,
+      ];
+      final result = parseESCPOS(Uint8List.fromList(bytes));
+      expect(result.unrecoverableFramingError, isTrue);
+      expect(result.elements, isEmpty);
+      expect(result.commands.where((c) => c.name == 'GS k'), isEmpty);
+    });
+
+    test('truncated GS k does not parse trailing commands or text', () {
+      // Length byte 5 but only two payload bytes before stream ends.
+      final bytes = [0x1B, 0x40, 0x1D, 0x6B, 73, 5, 0x41, 0x42, 0x1D, 0x56];
+      final result = parseESCPOS(Uint8List.fromList(bytes));
+      expect(result.unrecoverableFramingError, isTrue);
+      expect(result.commands.where((c) => c.name == 'GS k'), isEmpty);
+      expect(result.commands.where((c) => c.name == 'GS V'), isEmpty);
+    });
   });
 }

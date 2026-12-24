@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import '../types.dart';
 
 /// Result of parsing TSC/TSPL code.
@@ -9,6 +12,9 @@ class TSPLParseResult {
   final int dpi;
   final List<String> warnings;
 
+  /// When true, byte-stream framing is unsafe; callers must not treat trailing bytes as commands.
+  final bool unrecoverableFramingError;
+
   TSPLParseResult({
     required this.commands,
     required this.elements,
@@ -16,8 +22,12 @@ class TSPLParseResult {
     this.heightDots = 0,
     this.dpi = 203,
     this.warnings = const [],
+    this.unrecoverableFramingError = false,
   });
 }
+
+/// Upper bound for a single inline BITMAP payload (16 MiB).
+const int kTsplMaxBitmapPayloadBytes = 16 * 1024 * 1024;
 
 /// A parsed TSPL command.
 class TSPLCommand {
@@ -156,8 +166,213 @@ TSPLParseResult parseTSPL(String code) {
   );
 }
 
+/// Parse TSPL/TSPL2 from a canonical [Uint8List] command stream.
+///
+/// Command lines use Latin-1. `BITMAP x,y,widthBytes,height,mode,<payload>` embeds
+/// raw bytes immediately after the fifth header comma (no newline before payload).
+TSPLParseResult parseTSPLFromBytes(Uint8List data) {
+  if (data.isEmpty) {
+    return TSPLParseResult(commands: [], elements: []);
+  }
+
+  final streamWarnings = <String>[];
+  final lineBuffer = StringBuffer();
+  var offset = 0;
+  var fatalFraming = false;
+
+  while (offset < data.length && !fatalFraming) {
+    offset = _skipTsplLineEndings(data, offset);
+    if (offset >= data.length) break;
+
+    final bitmapAt = _tsplBitmapTokenAt(data, offset);
+    if (bitmapAt >= 0) {
+      final consumed = _consumeTsplBitmapAt(
+        data,
+        bitmapAt,
+        lineBuffer,
+        streamWarnings,
+      );
+      offset = consumed.offset;
+      fatalFraming = consumed.fatal;
+      continue;
+    }
+
+    final lineStart = offset;
+    while (offset < data.length &&
+        data[offset] != 0x0A &&
+        data[offset] != 0x0D) {
+      offset++;
+    }
+    if (offset == lineStart) {
+      offset++;
+      continue;
+    }
+    lineBuffer.writeln(latin1.decode(data.sublist(lineStart, offset)));
+    offset = _skipTsplLineEndings(data, offset);
+  }
+
+  if (fatalFraming) {
+    return TSPLParseResult(
+      commands: const [],
+      elements: const [],
+      warnings: streamWarnings,
+      unrecoverableFramingError: true,
+    );
+  }
+
+  final parsed = parseTSPL(lineBuffer.toString());
+  if (streamWarnings.isEmpty) {
+    return parsed;
+  }
+  return TSPLParseResult(
+    commands: parsed.commands,
+    elements: parsed.elements,
+    widthDots: parsed.widthDots,
+    heightDots: parsed.heightDots,
+    dpi: parsed.dpi,
+    warnings: [...parsed.warnings, ...streamWarnings],
+  );
+}
+
+int _skipTsplLineEndings(Uint8List data, int offset) {
+  while (offset < data.length && (data[offset] == 0x0A || data[offset] == 0x0D)) {
+    offset++;
+  }
+  return offset;
+}
+
+int _tsplBitmapTokenAt(Uint8List data, int offset) {
+  while (offset < data.length && data[offset] == 0x20) {
+    offset++;
+  }
+  if (_bytesMatchAtIgnoreCase(data, offset, 'BITMAP')) {
+  final after = offset + 'BITMAP'.length;
+    if (after >= data.length) return offset;
+    final next = data[after];
+    if (next == 0x20 || next == 0x2C) return offset;
+  }
+  return -1;
+}
+
+bool _bytesMatchAtIgnoreCase(Uint8List data, int offset, String ascii) {
+  if (offset + ascii.length > data.length) return false;
+  for (var i = 0; i < ascii.length; i++) {
+    if (!_asciiByteEquals(data[offset + i], ascii.codeUnitAt(i))) return false;
+  }
+  return true;
+}
+
+bool _asciiByteEquals(int byte, int ascii) {
+  if (byte == ascii) return true;
+  if (byte >= 0x41 && byte <= 0x5A) return byte + 0x20 == ascii;
+  if (byte >= 0x61 && byte <= 0x7A) return byte - 0x20 == ascii;
+  return false;
+}
+
+class _TsplBitmapConsume {
+  final int offset;
+  final bool fatal;
+  const _TsplBitmapConsume({required this.offset, required this.fatal});
+}
+
+/// Consumes a `BITMAP` command and inline payload; returns next parse offset.
+_TsplBitmapConsume _consumeTsplBitmapAt(
+  Uint8List data,
+  int start,
+  StringBuffer textOut,
+  List<String> warnings,
+) {
+  var i = start;
+  while (i < data.length && data[i] == 0x20) {
+    i++;
+  }
+  i += 'BITMAP'.length;
+  if (i < data.length && data[i] == 0x20) {
+    i++;
+  }
+
+  var commas = 0;
+  while (i < data.length && commas < 5) {
+    final b = data[i];
+    if (b == 0x0A || b == 0x0D) {
+      warnings.add(
+        'unrecoverable: BITMAP header malformed (line break before fifth comma).',
+      );
+      return _TsplBitmapConsume(offset: data.length, fatal: true);
+    }
+    if (b == 0x2C) commas++;
+    i++;
+  }
+  if (commas < 5) {
+    warnings.add(
+      'unrecoverable: BITMAP header truncated before mode field.',
+    );
+    return _TsplBitmapConsume(offset: data.length, fatal: true);
+  }
+
+  final payloadStart = i;
+  var headerLatin1 = latin1.decode(data.sublist(start, payloadStart));
+  if (headerLatin1.endsWith(',')) {
+    headerLatin1 = headerLatin1.substring(0, headerLatin1.length - 1);
+  }
+  final spaceIdx = headerLatin1.indexOf(' ');
+  final params = spaceIdx >= 0 ? headerLatin1.substring(spaceIdx + 1).trim() : '';
+  final cmd = _parseBitmap(params);
+  if (cmd.raw != null) {
+    warnings.add(
+      'unrecoverable: BITMAP header fields invalid ($params).',
+    );
+    return _TsplBitmapConsume(offset: data.length, fatal: true);
+  }
+  final widthBytes = cmd.widthBytes ?? 0;
+  final height = cmd.height ?? 0;
+  if (widthBytes <= 0 || height <= 0) {
+    warnings.add(
+      'unrecoverable: BITMAP widthBytes and height must be positive '
+      '(got $widthBytes×$height).',
+    );
+    return _TsplBitmapConsume(offset: data.length, fatal: true);
+  }
+  final payloadBytes = widthBytes * height;
+  if (payloadBytes ~/ height != widthBytes) {
+    warnings.add('unrecoverable: BITMAP payload length overflow.');
+    return _TsplBitmapConsume(offset: data.length, fatal: true);
+  }
+  if (payloadBytes > kTsplMaxBitmapPayloadBytes) {
+    warnings.add(
+      'unrecoverable: BITMAP payload length $payloadBytes exceeds limit.',
+    );
+    return _TsplBitmapConsume(offset: data.length, fatal: true);
+  }
+
+  final remaining = data.length - payloadStart;
+  if (remaining < payloadBytes) {
+    warnings.add(
+      'unrecoverable: BITMAP payload truncated (need $payloadBytes bytes, '
+      '$remaining after header).',
+    );
+    return _TsplBitmapConsume(offset: data.length, fatal: true);
+  }
+
+  textOut.writeln('BITMAP $params');
+  if (payloadBytes > 0) {
+    warnings.add(
+      'BITMAP raster payload consumed ($payloadBytes bytes) but not shown in preview.',
+    );
+    i = payloadStart + payloadBytes;
+  }
+
+  return _TsplBitmapConsume(
+    offset: _skipTsplLineEndings(data, i),
+    fatal: false,
+  );
+}
+
 /// Simplified parser for web — returns widthDots, heightDots, elements.
 TSPLParseResult parseTSC(String code) => parseTSPL(code);
+
+/// Byte stream alias for [parseTSPLFromBytes].
+TSPLParseResult parseTSCFromBytes(Uint8List data) => parseTSPLFromBytes(data);
 
 TSPLCommand? _parseTSPLLine(String line, List<String> lines, int lineIdx) {
   // Labels (ending with :)
@@ -586,6 +801,9 @@ TSPLCommand _parseErase(String rest) {
 
 TSPLCommand _parseBitmap(String rest) {
   final p = rest.split(',').map((s) => s.trim()).toList();
+  if (p.length < 5) {
+    return TSPLCommand('BITMAP', {'raw': rest});
+  }
   return TSPLCommand('BITMAP', {
     'x': int.tryParse(p[0]) ?? 0,
     'y': int.tryParse(p[1]) ?? 0,
