@@ -11,12 +11,19 @@ class CPCLParseResult {
   int dpi;
   final List<String> warnings;
 
+  /// Text lines collected during byte scan (excludes binary graphic payloads).
+  final String scannedText;
+
+  final bool unrecoverableFramingError;
+
   CPCLParseResult({
     required this.elements,
     this.widthDots = 0,
     this.heightDots = 0,
     this.dpi = 200,
     this.warnings = const [],
+    this.scannedText = '',
+    this.unrecoverableFramingError = false,
   });
 }
 
@@ -117,17 +124,13 @@ CPCLParseResult parseCPCL(String code) {
   );
 }
 
-int _skipCpclLineEndings(Uint8List data, int offset) {
-  while (offset < data.length && (data[offset] == 0x0A || data[offset] == 0x0D)) {
-    offset++;
-  }
-  return offset;
-}
+const int kCpclMaxGraphicPayloadBytes = 16 * 1024 * 1024;
 
 /// Parse CPCL from a canonical [Uint8List] using Latin-1 line decoding.
 ///
-/// Compressed graphics (`CG`) embed raw bytes after the header line; expanded
-/// graphics (`EG`) keep hex on the header line and need no binary skip.
+/// `CG` / `VGRAPHIC` headers are a full text line; raw bytes follow immediately
+/// after the header line terminator (payload may begin with `0x0D`/`0x0A`).
+/// `EG` expanded graphics remain ASCII hex on one line.
 CPCLParseResult parseCPCLFromBytes(Uint8List data) {
   if (data.isEmpty) {
     return CPCLParseResult(elements: []);
@@ -138,7 +141,10 @@ CPCLParseResult parseCPCLFromBytes(Uint8List data) {
   var offset = 0;
 
   while (offset < data.length) {
-    offset = _skipCpclLineEndings(data, offset);
+    while (offset < data.length &&
+        (data[offset] == 0x0A || data[offset] == 0x0D)) {
+      offset++;
+    }
     if (offset >= data.length) break;
 
     final lineStart = offset;
@@ -148,76 +154,103 @@ CPCLParseResult parseCPCLFromBytes(Uint8List data) {
       offset++;
     }
     final line = latin1.decode(data.sublist(lineStart, offset));
-    offset = _skipCpclLineEndings(data, offset);
+    final headerEnd = offset;
 
     textBuffer.writeln(line);
     final trimmed = line.trim();
 
-    final cgMatch = RegExp(r'^CG\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*$')
-        .firstMatch(trimmed);
-    if (cgMatch != null) {
-      final bytesPerRow = int.tryParse(cgMatch.group(1)!) ?? 0;
-      final height = int.tryParse(cgMatch.group(2)!) ?? 0;
-      final payload = bytesPerRow * height;
-      warnings.add(
-        'CG compressed graphic payload consumed ($payload bytes) but not shown in preview.',
-      );
-      if (payload > 0) {
-        if (offset + payload > data.length) {
-          warnings.add(
-            'CG payload truncated: expected $payload bytes, '
-            'only ${data.length - offset} available.',
-          );
-          final partial = parseCPCL(textBuffer.toString());
-          return CPCLParseResult(
-            elements: partial.elements,
-            widthDots: partial.widthDots,
-            heightDots: partial.heightDots,
-            dpi: partial.dpi,
-            warnings: warnings,
-          );
-        }
-        offset += payload;
+    final binarySpec = _cpclBinaryGraphicSpec(trimmed);
+    if (binarySpec != null) {
+      final bytesPerRow = binarySpec.bytesPerRow;
+      final height = binarySpec.height;
+      if (bytesPerRow <= 0 || height <= 0) {
+        warnings.add(
+          'unrecoverable: ${binarySpec.command} dimensions must be positive.',
+        );
+        return _cpclFatal(textBuffer, warnings);
       }
+      final payload = bytesPerRow * height;
+      if (payload ~/ height != bytesPerRow || payload > kCpclMaxGraphicPayloadBytes) {
+        warnings.add('unrecoverable: ${binarySpec.command} payload length invalid.');
+        return _cpclFatal(textBuffer, warnings);
+      }
+      var payloadStart = headerEnd;
+      while (payloadStart < data.length &&
+          (data[payloadStart] == 0x0A || data[payloadStart] == 0x0D)) {
+        payloadStart++;
+      }
+      final remaining = data.length - payloadStart;
+      if (remaining < payload) {
+        warnings.add(
+          'unrecoverable: ${binarySpec.command} payload truncated '
+          '(need $payload bytes, $remaining after header line).',
+        );
+        return _cpclFatal(textBuffer, warnings);
+      }
+      warnings.add(
+        '${binarySpec.command} compressed payload consumed ($payload bytes) '
+        'but not shown in preview.',
+      );
+      offset = payloadStart + payload;
       continue;
     }
 
-    if (trimmed.startsWith('VGRAPHIC ')) {
-      final parts = trimmed.split(RegExp(r'\s+'));
-      if (parts.length >= 5) {
-        final bytesPerRow = int.tryParse(parts[1]) ?? 0;
-        final height = int.tryParse(parts[2]) ?? 0;
-        final payload = bytesPerRow * height;
-        warnings.add(
-          'VGRAPHIC payload consumed ($payload bytes) but not shown in preview.',
-        );
-        if (payload > 0) {
-          if (offset + payload > data.length) {
-            warnings.add('VGRAPHIC payload truncated.');
-            final partial = parseCPCL(textBuffer.toString());
-            return CPCLParseResult(
-              elements: partial.elements,
-              widthDots: partial.widthDots,
-              heightDots: partial.heightDots,
-              dpi: partial.dpi,
-              warnings: warnings,
-            );
-          }
-          offset += payload;
-        }
-      }
+    if (trimmed.startsWith('CG ') || trimmed.startsWith('VGRAPHIC ')) {
+      warnings.add('unrecoverable: compressed graphic header malformed.');
+      return _cpclFatal(textBuffer, warnings);
     }
   }
 
-  final parsed = parseCPCL(textBuffer.toString());
-  if (warnings.isEmpty) {
-    return parsed;
-  }
+  final scanned = textBuffer.toString();
+  final parsed = parseCPCL(scanned);
   return CPCLParseResult(
     elements: parsed.elements,
     widthDots: parsed.widthDots,
     heightDots: parsed.heightDots,
     dpi: parsed.dpi,
     warnings: warnings,
+    scannedText: scanned,
+  );
+}
+
+class _CpclBinaryGraphicSpec {
+  final String command;
+  final int bytesPerRow;
+  final int height;
+  const _CpclBinaryGraphicSpec({
+    required this.command,
+    required this.bytesPerRow,
+    required this.height,
+  });
+}
+
+_CpclBinaryGraphicSpec? _cpclBinaryGraphicSpec(String trimmed) {
+  final cg = RegExp(r'^CG\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*$').firstMatch(trimmed);
+  if (cg != null) {
+    return _CpclBinaryGraphicSpec(
+      command: 'CG',
+      bytesPerRow: int.parse(cg.group(1)!),
+      height: int.parse(cg.group(2)!),
+    );
+  }
+  final vg = RegExp(r'^VGRAPHIC\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*$')
+      .firstMatch(trimmed);
+  if (vg != null) {
+    return _CpclBinaryGraphicSpec(
+      command: 'VGRAPHIC',
+      bytesPerRow: int.parse(vg.group(1)!),
+      height: int.parse(vg.group(2)!),
+    );
+  }
+  return null;
+}
+
+CPCLParseResult _cpclFatal(StringBuffer textBuffer, List<String> warnings) {
+  final scanned = textBuffer.toString();
+  return CPCLParseResult(
+    elements: const [],
+    warnings: warnings,
+    scannedText: scanned,
+    unrecoverableFramingError: true,
   );
 }

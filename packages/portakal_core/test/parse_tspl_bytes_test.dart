@@ -52,19 +52,34 @@ void main() {
       expect(parsed.commands.where((c) => c.cmd == 'BITMAP').length, equals(2));
     });
 
-    test('truncated payload', () {
+    test('truncated payload is unrecoverable', () {
       final data = Uint8List.fromList([
         ...ascii.encode('SIZE 40 mm,30 mm\r\nBITMAP 0,0,10,10,0,'),
         ...Uint8List(3),
       ]);
       final parsed = parseTSPLFromBytes(data);
-      expect(parsed.warnings.any((w) => w.contains('truncated')), isTrue);
+      expect(parsed.unrecoverableFramingError, isTrue);
+      expect(parsed.elements, isEmpty);
+    });
+
+    test('zero widthBytes rejected', () {
+      final data = ascii.encode('SIZE 40 mm,30 mm\r\nBITMAP 0,0,0,1,0,\r\n');
+      final parsed = parseTSPLFromBytes(data);
+      expect(parsed.unrecoverableFramingError, isTrue);
+    });
+
+    test('command-like bytes inside payload are not parsed as TEXT', () {
+      final payload = latin1.encode('TEXT 10,10,"2",0,1,1,"FAKE"');
+      final data = bitmapStream(payload: Uint8List.fromList(payload));
+      final parsed = parseTSPLFromBytes(data);
+      expect(parsed.commands.where((c) => c.cmd == 'TEXT'), isEmpty);
     });
 
     test('malformed header breaks before fifth comma', () {
       final data = ascii.encode('SIZE 40 mm,30 mm\r\nBITMAP 0,0,1\r\nPRINT 1\r\n');
       final parsed = parseTSPLFromBytes(data);
-      expect(parsed.warnings.any((w) => w.contains('malformed')), isTrue);
+      expect(parsed.unrecoverableFramingError, isTrue);
+      expect(parsed.commands.where((c) => c.cmd == 'PRINT'), isEmpty);
     });
 
     test('matches compileToTSCBytes BITMAP layout', () {

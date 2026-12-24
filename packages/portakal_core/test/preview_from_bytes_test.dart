@@ -38,18 +38,13 @@ PRINT 1
       expect(result.fidelity, PreviewFidelity.partial);
     });
 
-    test('ambiguous protocol detection', () {
-      final data = Uint8List.fromList([
-        ...latin1.encode('SIZE 80 mm,30 mm\n'),
-        0x1B,
-        0x40,
-      ]);
+    test('ESC/POS signature inside TSPL BITMAP does not flip auto-detect', () {
+      final header = latin1.encode('SIZE 80 mm,30 mm\nBITMAP 0,0,2,1,0,');
+      final payload = Uint8List.fromList([0x1B, 0x40]);
+      final data = Uint8List.fromList([...header, ...payload, ...latin1.encode('\nPRINT 1\n')]);
       final result = previewFromBytes(data);
-      expect(result.fidelity, PreviewFidelity.failed);
-      expect(
-        result.diagnostics.any((d) => d.code == 'ambiguous_protocol'),
-        isTrue,
-      );
+      expect(result.protocol, PreviewByteProtocol.tsc);
+      expect(result.fidelity, isNot(PreviewFidelity.failed));
     });
 
     test('unknown protocol for random bytes', () {
@@ -135,15 +130,26 @@ PRINT 1
       expect(result.fidelity, PreviewFidelity.partial);
     });
 
-    test('truncated BITMAP payload diagnostic', () {
+    test('truncated BITMAP payload is unrecoverable framing failure', () {
       final header = latin1.encode('SIZE 40 mm,30 mm\nBITMAP 0,0,10,10,0,');
       final partialPayload = Uint8List(5);
       final data = Uint8List.fromList([...header, ...partialPayload]);
       final result = previewFromBytes(data, protocol: PreviewByteProtocol.tsc);
+      expect(result.fidelity, PreviewFidelity.failed);
+      expect(result.scene, isNull);
       expect(
-        result.diagnostics.any((d) => d.code == 'truncated'),
+        result.diagnostics.any((d) => d.code == 'framing_error'),
         isTrue,
       );
+    });
+
+    test('invalid BITMAP dimensions fail without fabricated TEXT', () {
+      final data = Uint8List.fromList(
+        latin1.encode('SIZE 40 mm,30 mm\nBITMAP 0,0,0,10,0,\nTEXT 1,1,"2",0,1,1,"NO"\n'),
+      );
+      final result = previewFromBytes(data, protocol: PreviewByteProtocol.tsc);
+      expect(result.fidelity, PreviewFidelity.failed);
+      expect(result.scene, isNull);
     });
 
     test('byte immutability of input Uint8List', () {

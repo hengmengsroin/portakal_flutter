@@ -4,6 +4,11 @@
 - **`previewFromBytes`** — Public API to build a `PreviewScene` from TSC/TSPL, CPCL, or ESC/POS `Uint8List` streams with protocol auto-detect or explicit override, fidelity classification, and structured diagnostics (simulated preview; not hardware-verified).
 - **`parseTSPLFromBytes` / `parseCPCLFromBytes`** — Latin-1 byte entry points; TSPL path consumes raw `BITMAP` payloads without misaligned command parsing.
 
+### Fixed (PREVIEW-02B)
+- **Unrecoverable framing** — Invalid/truncated TSPL `BITMAP` and CPCL `CG`/`VGRAPHIC` boundaries yield `framing_error`, `Failed` fidelity, and `scene: null` (no mis-synced command parse).
+- **Protocol detect** — Header-only TSC/CPCL/ESC/POS detection; ignores `ESC @` signatures inside binary payloads.
+- **CPCL** — Single parser supplies `scannedText` and graphic boundaries (removed duplicate line scan in preview).
+
 ### Fixed (PREVIEW-02A)
 - **TSPL `BITMAP` framing** — Payload begins after the fifth header comma (inline binary); no newline scan inside payload.
 - **Fidelity** — `approximated`, `unapplied_state`, `limitation`, and `unsupported_encoding` no longer classify as `complete`.

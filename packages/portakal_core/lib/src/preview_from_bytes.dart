@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:math';
 import 'dart:typed_data';
 
 import 'parsers/cpcl.dart';
@@ -155,15 +154,6 @@ PreviewFromBytesResult previewFromBytes(
       return _failedResult(diagnostics, protocolHint: detected.first);
     }
     resolved = detected.single;
-  } else if (detected.isNotEmpty && !detected.contains(resolved)) {
-    diagnostics.add(
-      PreviewDiagnostic(
-        code: 'protocol_override',
-        message:
-            'Explicit protocol ${resolved.name} used; auto-detect saw '
-            '${detected.map((p) => p.name).join(', ')}.',
-      ),
-    );
   }
 
   switch (resolved) {
@@ -174,6 +164,23 @@ PreviewFromBytesResult previewFromBytes(
     case PreviewByteProtocol.escpos:
       return _previewEscpos(data, diagnostics, resolved, receiptWidthMm);
   }
+}
+
+PreviewFromBytesResult _framingFailedResult(
+  List<PreviewDiagnostic> diagnostics,
+  PreviewByteProtocol protocol,
+) {
+  return PreviewFromBytesResult(
+    protocol: protocol,
+    scene: null,
+    diagnostics: List.unmodifiable(diagnostics),
+    fidelity: PreviewFidelity.failed,
+    widthDots: 0,
+    heightDots: 0,
+    dpi: 203,
+    effectiveWidthDots: 0,
+    effectiveHeightDots: 0,
+  );
 }
 
 PreviewFromBytesResult _failedResult(
@@ -193,32 +200,45 @@ PreviewFromBytesResult _failedResult(
   );
 }
 
+int _skipLeadingLineEndings(Uint8List data, int offset) {
+  while (offset < data.length &&
+      (data[offset] == 0x0A || data[offset] == 0x0D)) {
+    offset++;
+  }
+  return offset;
+}
+
+int _firstLineEnd(Uint8List data, int start) {
+  var i = start;
+  while (i < data.length && data[i] != 0x0A && data[i] != 0x0D) {
+    i++;
+  }
+  return i;
+}
+
+/// Conservative header-only detection (ignores bytes inside binary payloads).
 Set<PreviewByteProtocol> _detectProtocols(Uint8List data) {
   final found = <PreviewByteProtocol>{};
   if (data.isEmpty) return found;
 
-  final scanLen = min(data.length, 512);
-  for (var i = 0; i < scanLen - 1; i++) {
-    if (data[i] == 0x1B && data[i + 1] == 0x40) {
-      found.add(PreviewByteProtocol.escpos);
-      break;
-    }
-  }
-  if (found.isEmpty && data[0] == 0x1B) {
+  var i = _skipLeadingLineEndings(data, 0);
+  if (i >= data.length) return found;
+
+  if (i + 1 < data.length && data[i] == 0x1B && data[i + 1] == 0x40) {
     found.add(PreviewByteProtocol.escpos);
+    return found;
+  }
+  if (data[i] == 0x1B) {
+    found.add(PreviewByteProtocol.escpos);
+    return found;
   }
 
-  final head = latin1.decode(data.sublist(0, scanLen));
-  for (final line in head.split(RegExp(r'\r?\n'))) {
-    final trimmed = line.trim();
-    if (trimmed.toUpperCase().startsWith('SIZE ')) {
-      found.add(PreviewByteProtocol.tsc);
-      break;
-    }
-    if (trimmed.startsWith('! ')) {
-      found.add(PreviewByteProtocol.cpcl);
-      break;
-    }
+  final firstLine = latin1.decode(data.sublist(i, _firstLineEnd(data, i))).trim();
+  if (firstLine.toUpperCase().startsWith('SIZE ')) {
+    found.add(PreviewByteProtocol.tsc);
+  }
+  if (firstLine.startsWith('! ')) {
+    found.add(PreviewByteProtocol.cpcl);
   }
   return found;
 }
@@ -231,6 +251,9 @@ PreviewFromBytesResult _previewTsc(
   final parsed = parseTSPLFromBytes(data);
   for (final w in parsed.warnings) {
     diagnostics.add(_tsplStreamWarningDiagnostic(w));
+  }
+  if (parsed.unrecoverableFramingError) {
+    return _framingFailedResult(diagnostics, protocol);
   }
   _appendTsplCommandDiagnostics(parsed, diagnostics);
   _appendTsplStateAndJobDiagnostics(parsed, diagnostics);
@@ -270,7 +293,10 @@ PreviewFromBytesResult _previewCpcl(
   for (final w in parsed.warnings) {
     diagnostics.add(_cpclStreamWarningDiagnostic(w));
   }
-  _appendCpclLineDiagnostics(_cpclTextForLineScan(data), diagnostics);
+  if (parsed.unrecoverableFramingError) {
+    return _framingFailedResult(diagnostics, protocol);
+  }
+  _appendCpclLineDiagnostics(parsed.scannedText, diagnostics);
 
   final dpi = parsed.dpi;
   final width = parsed.widthDots > 0
@@ -381,7 +407,8 @@ PreviewFidelity _fidelityFromDiagnostics(
     (d) =>
         d.code == 'unknown_protocol' ||
         d.code == 'ambiguous_protocol' ||
-        d.code == 'empty_input',
+        d.code == 'empty_input' ||
+        d.code == 'framing_error',
   );
   if (hasBlocking) return PreviewFidelity.failed;
   final degradesFidelity = diagnostics.any(
@@ -401,6 +428,13 @@ PreviewFidelity _fidelityFromDiagnostics(
 }
 
 PreviewDiagnostic _tsplStreamWarningDiagnostic(String message) {
+  if (message.startsWith('unrecoverable:')) {
+    return PreviewDiagnostic(
+      code: 'framing_error',
+      message: message.substring('unrecoverable:'.length).trim(),
+      command: 'BITMAP',
+    );
+  }
   var code = 'unsupported_visual';
   if (message.contains('truncated')) {
     code = 'truncated';
@@ -415,49 +449,25 @@ PreviewDiagnostic _tsplStreamWarningDiagnostic(String message) {
 }
 
 PreviewDiagnostic _cpclStreamWarningDiagnostic(String message) {
+  if (message.startsWith('unrecoverable:')) {
+    return PreviewDiagnostic(
+      code: 'framing_error',
+      message: message.substring('unrecoverable:'.length).trim(),
+      command: message.contains('VGRAPHIC') ? 'VGRAPHIC' : 'CG',
+    );
+  }
   var code = 'unsupported_visual';
   if (message.contains('truncated')) code = 'truncated';
+  final command = message.startsWith('VGRAPHIC')
+      ? 'VGRAPHIC'
+      : message.startsWith('CG')
+          ? 'CG'
+          : null;
   return PreviewDiagnostic(
     code: code,
     message: message,
-    command: message.startsWith('CG') ? 'CG' : 'VGRAPHIC',
+    command: command,
   );
-}
-
-/// Latin-1 text lines only (skips binary `CG`/`VGRAPHIC` payloads) for line diagnostics.
-String _cpclTextForLineScan(Uint8List data) {
-  final buffer = StringBuffer();
-  var offset = 0;
-  while (offset < data.length) {
-    while (offset < data.length &&
-        (data[offset] == 0x0A || data[offset] == 0x0D)) {
-      offset++;
-    }
-    if (offset >= data.length) break;
-    final lineStart = offset;
-    while (offset < data.length &&
-        data[offset] != 0x0A &&
-        data[offset] != 0x0D) {
-      offset++;
-    }
-    final line = latin1.decode(data.sublist(lineStart, offset));
-    buffer.writeln(line);
-    while (offset < data.length &&
-        (data[offset] == 0x0A || data[offset] == 0x0D)) {
-      offset++;
-    }
-    final trimmed = line.trim();
-    final cg = RegExp(r'^CG\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*$')
-        .firstMatch(trimmed);
-    if (cg != null) {
-      final payload =
-          (int.tryParse(cg.group(1)!) ?? 0) * (int.tryParse(cg.group(2)!) ?? 0);
-      if (payload > 0 && offset + payload <= data.length) {
-        offset += payload;
-      }
-    }
-  }
-  return buffer.toString();
 }
 
 void _appendTsplStateAndJobDiagnostics(
