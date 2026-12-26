@@ -15,6 +15,12 @@ class LabelPreview extends StatelessWidget {
   final Color canvasColor;
   final Color borderColor;
   final bool showMeta;
+
+  /// Controls how the logical label is fitted to the preview canvas.
+  ///
+  /// [BoxFit.contain] (default) preserves the entire label's aspect ratio.
+  /// Cropping or stretching modes change only the on-screen view, not the
+  /// resolved print job.
   final BoxFit fit;
 
   /// Creates a label preview widget from a mutable [LabelBuilder].
@@ -58,10 +64,24 @@ class LabelPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Raw byte previews and caller-built scenes can contain invalid geometry.
+    // Do not let a malformed print job crash the surrounding merchant screen.
+    if (scene.widthDots <= 0 || scene.heightDots <= 0 || scene.dpi <= 0) {
+      return Semantics(
+        label: 'Print preview unavailable: invalid label dimensions or DPI',
+        child: const Center(
+          child: Text(
+            'Preview unavailable',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      );
+    }
+
     final widthDots = scene.widthDots.toDouble();
     final heightDots = scene.heightDots.toDouble();
     final canvasRatio = widthDots / heightDots;
-    final metaHeight = showMeta ? 18.0 : 0.0;
 
     final widthMm = (widthDots / scene.dpi * 25.4).round();
     final heightMm = (heightDots / scene.dpi * 25.4).round();
@@ -75,42 +95,55 @@ class LabelPreview extends StatelessWidget {
           final hasFiniteWidth = constraints.maxWidth.isFinite;
           final hasFiniteHeight = constraints.maxHeight.isFinite;
 
+          // Reserve exactly the same space that will be laid out. Metadata is
+          // optional; prefer a visible canvas if a parent has very little room.
+          const metadataBarHeight = 18.0;
+          final displayMeta = showMeta &&
+              (!hasFiniteHeight ||
+                  constraints.maxHeight > metadataBarHeight);
+          final metaHeight = displayMeta ? metadataBarHeight : 0.0;
+          final maxCanvasHeight = hasFiniteHeight
+              ? constraints.maxHeight - metaHeight
+              : double.infinity;
+
           double targetWidth;
-          double targetHeight;
+          double targetCanvasHeight;
 
           if (hasFiniteWidth && hasFiniteHeight) {
-            final maxCanvasHeight = math.max(
-              0.0,
-              constraints.maxHeight - metaHeight,
-            );
-            final widthFromHeight = maxCanvasHeight * canvasRatio;
-
-            if (widthFromHeight <= constraints.maxWidth) {
-              targetWidth = widthFromHeight;
-              targetHeight = maxCanvasHeight + metaHeight;
+            if (fit == BoxFit.contain) {
+              targetWidth = math.min(
+                constraints.maxWidth,
+                maxCanvasHeight * canvasRatio,
+              );
+              targetCanvasHeight = math.min(
+                maxCanvasHeight,
+                targetWidth / canvasRatio,
+              );
             } else {
+              // Other BoxFit modes act on the available viewport; the painter
+              // applies the actual scale and crop in logical printer dots.
               targetWidth = constraints.maxWidth;
-              targetHeight = (targetWidth / canvasRatio) + metaHeight;
+              targetCanvasHeight = maxCanvasHeight;
             }
           } else if (hasFiniteWidth) {
             targetWidth = constraints.maxWidth;
-            targetHeight = (targetWidth / canvasRatio) + metaHeight;
+            targetCanvasHeight = targetWidth / canvasRatio;
           } else if (hasFiniteHeight) {
-            final maxCanvasHeight = math.max(
-              0.0,
-              constraints.maxHeight - metaHeight,
-            );
-            targetHeight = constraints.maxHeight;
-            targetWidth = maxCanvasHeight * canvasRatio;
+            targetCanvasHeight = maxCanvasHeight;
+            targetWidth = targetCanvasHeight * canvasRatio;
           } else {
             targetWidth = 320.0;
-            targetHeight = (320.0 / canvasRatio) + metaHeight;
+            targetCanvasHeight = targetWidth / canvasRatio;
+          }
+
+          if (targetWidth <= 0 || targetCanvasHeight <= 0) {
+            return const SizedBox.shrink();
           }
 
           return Center(
             child: SizedBox(
               width: targetWidth,
-              height: targetHeight,
+              height: targetCanvasHeight + metaHeight,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -122,20 +155,24 @@ class LabelPreview extends StatelessWidget {
                           backgroundColor: backgroundColor,
                           canvasColor: canvasColor,
                           borderColor: borderColor,
+                          fit: fit,
                         ),
                       ),
                     ),
                   ),
-                  if (showMeta)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(
-                        '${scene.widthDots}x${scene.heightDots} dots (${scene.dpi} DPI)',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: Color(0xFFA1A1AA),
-                          fontSize: 10,
-                          fontFamily: 'monospace',
+                  if (displayMeta)
+                    SizedBox(
+                      height: metaHeight,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          '${scene.widthDots}x${scene.heightDots} dots (${scene.dpi} DPI)',
+                          maxLines: 1,
+                          style: const TextStyle(
+                            color: Color(0xFFA1A1AA),
+                            fontSize: 10,
+                            fontFamily: 'monospace',
+                          ),
                         ),
                       ),
                     ),
@@ -154,18 +191,35 @@ class _LabelPreviewPainter extends CustomPainter {
   final Color backgroundColor;
   final Color canvasColor;
   final Color borderColor;
+  final BoxFit fit;
 
   const _LabelPreviewPainter({
     required this.scene,
     required this.backgroundColor,
     required this.canvasColor,
     required this.borderColor,
+    required this.fit,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final widthDots = scene.widthDots.toDouble();
-    final heightDots = scene.heightDots.toDouble();
+    if (size.isEmpty) return;
+
+    final sceneSize = Size(
+      scene.widthDots.toDouble(),
+      scene.heightDots.toDouble(),
+    );
+    final viewport = Offset.zero & size;
+    final fitted = applyBoxFit(fit, sceneSize, size);
+    if (fitted.source.isEmpty || fitted.destination.isEmpty) return;
+    final source = Alignment.center.inscribe(
+      fitted.source,
+      Offset.zero & sceneSize,
+    );
+    final destination = Alignment.center.inscribe(
+      fitted.destination,
+      viewport,
+    );
 
     final bgPaint = Paint()..color = backgroundColor;
     final labelPaint = Paint()..color = canvasColor;
@@ -174,16 +228,19 @@ class _LabelPreviewPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1;
 
-    canvas.drawRect(Offset.zero & size, bgPaint);
-    canvas.drawRect(Offset.zero & size, labelPaint);
-    canvas.drawRect(Offset.zero & size, borderPaint);
-
-    final sx = size.width / widthDots;
-    final sy = size.height / heightDots;
+    canvas.drawRect(viewport, bgPaint);
+    canvas.drawRect(destination, labelPaint);
+    canvas.drawRect(destination, borderPaint);
 
     canvas.save();
-    canvas.scale(sx, sy);
-    canvas.clipRect(Rect.fromLTWH(0, 0, widthDots, heightDots));
+    canvas.clipRect(destination);
+    canvas.translate(destination.left, destination.top);
+    canvas.scale(
+      destination.width / source.width,
+      destination.height / source.height,
+    );
+    canvas.translate(-source.left, -source.top);
+    canvas.clipRect(Offset.zero & sceneSize);
 
     for (final item in scene.items) {
       _drawItem(canvas, item);
@@ -255,6 +312,7 @@ class _LabelPreviewPainter extends CustomPainter {
     } else {
       painter.paint(canvas, Offset(drawX, drawY));
     }
+    painter.dispose();
   }
 
   void _drawRect(Canvas canvas, PreviewRectItem item) {
@@ -393,6 +451,7 @@ class _LabelPreviewPainter extends CustomPainter {
           : item.y + item.height - painter.height;
 
       painter.paint(canvas, Offset(textX, textY));
+      painter.dispose();
     }
 
     if (isRotated) {
@@ -484,6 +543,7 @@ class _LabelPreviewPainter extends CustomPainter {
           );
 
     textPainter.paint(canvas, textOffset);
+    textPainter.dispose();
 
     if (isRotated) {
       canvas.restore();
@@ -510,6 +570,7 @@ class _LabelPreviewPainter extends CustomPainter {
     return oldDelegate.scene != scene ||
         oldDelegate.backgroundColor != backgroundColor ||
         oldDelegate.canvasColor != canvasColor ||
-        oldDelegate.borderColor != borderColor;
+        oldDelegate.borderColor != borderColor ||
+        oldDelegate.fit != fit;
   }
 }

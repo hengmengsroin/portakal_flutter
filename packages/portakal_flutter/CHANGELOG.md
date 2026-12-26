@@ -1,3 +1,11 @@
+## Unreleased
+
+### Fixed
+- Respect all Flutter `BoxFit` modes; default contain keeps exact label proportions.
+- Reserve a bounded metadata bar, hide it in very small viewports, and handle invalid scene dimensions/DPI without layout or rounding crashes.
+- Dispose temporary text painters after drawing.
+- Document byte-stream partial/failed states and reuse of prebuilt scenes for scrolling merchant previews.
+
 ## 1.3.0
 
 Companion Flutter package release for Portakal 1.3 byte-stream preview support.

@@ -67,6 +67,44 @@ class ShippingLabelScreen extends StatelessWidget {
 }
 ```
 
+### Preview layout and byte-stream warnings
+
+For a merchant's approval screen, keep the default `BoxFit.contain`: it
+preserves the entire label and its aspect ratio. Other `fit` modes follow Flutter's
+fitting and clipping rules and affect **only the preview**, never the resolved
+print job. Metadata is scaled to fit its reserved space and omitted when a
+container is too short; an invalid scene size or DPI displays an unavailable
+state instead of crashing the screen.
+
+For already-generated TSC, CPCL, or ESC/POS print bytes, inspect the result
+from core before displaying it:
+
+```dart
+Widget buildBytePreview(Uint8List bytes, PreviewByteProtocol protocol) {
+  final result = previewFromBytes(bytes, protocol: protocol);
+  final scene = result.scene;
+  if (result.fidelity == PreviewFidelity.failed || scene == null) {
+    return const Text('Preview unavailable');
+  }
+
+  return Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      if (result.fidelity == PreviewFidelity.partial)
+        // Show the warning and offer the diagnostics in a separate detail view.
+        Text('Preview incomplete (${result.diagnostics.length} diagnostics)'),
+      SizedBox(height: 240, child: LabelPreview.scene(scene: scene)),
+    ],
+  );
+}
+```
+
+The byte preview is simulated, not a physical printer emulator. Supply one
+complete print job per buffer and retain the source byte stream separately.
+Do not let a successful preview authorize a retry or imply successful printing.
+For repeated rebuilds and scrollable galleries, create the scene once when
+the job changes, then reuse `LabelPreview.scene` and a lazy list/grid builder.
+
 ### Simple Mode (Non-Interactive)
 
 For automated background batch jobs or quick testing where visual preview is not required, `tsc.compile(builder)` remains fully supported.
