@@ -136,8 +136,9 @@ class _ExampleDetailPageState extends State<ExampleDetailPage> {
 
   Future<void> _openPhysicalJob() async {
     final bytes = _compiledBytes;
-    if (bytes == null || _openingLab || (kIsWeb && widget.transport == null))
+    if (bytes == null || _openingLab || (kIsWeb && widget.transport == null)) {
       return;
+    }
     // Freeze the job the user reviewed before navigation. The bench may
     // compile neither a different protocol nor a newly edited label.
     final approved = Uint8List.fromList(bytes).asUnmodifiableView();
@@ -154,8 +155,7 @@ class _ExampleDetailPageState extends State<ExampleDetailPage> {
     };
     final HardwarePrinterTransport transport;
     try {
-      transport =
-          widget.transport ??
+      transport = widget.transport ??
           widget.transportFactory?.call() ??
           (_ownedTransport ??= FlutterThermalPrinterTransport());
     } catch (error) {
@@ -167,9 +167,9 @@ class _ExampleDetailPageState extends State<ExampleDetailPage> {
     final customCase = HardwareValidationCase(
       id: 'LAB-TEMPLATE',
       title: widget.exampleCase.title,
-      description: 'Approved template bytes. Inspect physical dimensions, text and scan any codes manually.',
-      requiresCutter:
-          protocol == ValidationProtocol.escpos ||
+      description:
+          'Approved template bytes. Inspect physical dimensions, text and scan any codes manually.',
+      requiresCutter: protocol == ValidationProtocol.escpos ||
           protocol == ValidationProtocol.star,
       validationKind: ValidationKind.rawCommand,
       expectedSha256: calculateSha256(approved),
@@ -252,8 +252,7 @@ class _ExampleDetailPageState extends State<ExampleDetailPage> {
       final result = await export.save(customSaver: widget.fileSaver);
       if (!mounted) return;
       if (result.isSuccess) {
-        final locationMsg =
-            (result.savedLocation != null &&
+        final locationMsg = (result.savedLocation != null &&
                 result.savedLocation != 'Browser downloads')
             ? 'Saved SVG to ${result.savedLocation}'
             : 'SVG downloaded: ${result.filename}';
@@ -834,8 +833,7 @@ class _ExampleDetailPageState extends State<ExampleDetailPage> {
             const SizedBox(height: 8),
             OutlinedButton.icon(
               key: const Key('open_physical_job_button'),
-              onPressed:
-                  _compiledBytes == null ||
+              onPressed: _compiledBytes == null ||
                       _openingLab ||
                       (kIsWeb && widget.transport == null)
                   ? null

@@ -76,7 +76,7 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
   // Preserve results per physical device, protocol and case. Never export a
   // result obtained on printer A as evidence for printer B.
   final Map<String?, Map<ValidationProtocol, Map<String, CaseExecutionRecord>>>
-  _recordsByPrinter = {};
+      _recordsByPrinter = {};
   CaseExecutionRecord? _lastActiveRecord;
   bool _overrideUnsupportedProbe = false;
 
@@ -101,23 +101,24 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
 
   Map<ValidationProtocol, Map<String, CaseExecutionRecord>> _recordsFor(
     String? printerId,
-  ) => _recordsByPrinter.putIfAbsent(
-    printerId,
-    () => {
-      for (final suite in ProtocolRegistry.allSuites)
-        suite.protocol: {
-          for (final c in _casesFor(suite))
-            c.id: CaseExecutionRecord(
-              testCase: c,
-              status: c.isSupportedInSdk
-                  ? CaseResultStatus.notTested
-                  : CaseResultStatus.notSupportedSdk,
-              level2: c.isSupportedInSdk ? 'N/T' : 'N/S-SDK',
-              level3: c.isSupportedInSdk ? 'N/T' : 'N/S-SDK',
-            ),
+  ) =>
+      _recordsByPrinter.putIfAbsent(
+        printerId,
+        () => {
+          for (final suite in ProtocolRegistry.allSuites)
+            suite.protocol: {
+              for (final c in _casesFor(suite))
+                c.id: CaseExecutionRecord(
+                  testCase: c,
+                  status: c.isSupportedInSdk
+                      ? CaseResultStatus.notTested
+                      : CaseResultStatus.notSupportedSdk,
+                  level2: c.isSupportedInSdk ? 'N/T' : 'N/S-SDK',
+                  level3: c.isSupportedInSdk ? 'N/T' : 'N/S-SDK',
+                ),
+            },
         },
-    },
-  );
+      );
 
   Map<String, CaseExecutionRecord> get _currentRecords =>
       _recordsFor(_selectedPrinter?.id)[_activeProtocol]!;
@@ -136,9 +137,8 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
       _clearActiveVerification();
     }
     _selectedPrinter = printer;
-    _connectionStatus = printer?.isConnected == true
-        ? 'Connected'
-        : 'Disconnected';
+    _connectionStatus =
+        printer?.isConnected == true ? 'Connected' : 'Disconnected';
   }
 
   bool _isCurrentTransport(HardwarePrinterTransport transport) =>
@@ -335,8 +335,7 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
       // Do not replace a newer disconnect/loss event with a stale positive
       // return from connect. A positive return without stream changes is the
       // authoritative connect result for transports that do not emit immediately.
-      final stillConnected =
-          connected &&
+      final stillConnected = connected &&
           (revision == _printerStreamRevision || updated?.isConnected == true);
       final result = (updated ?? latest).copyWith(isConnected: stillConnected);
       setState(() {
@@ -409,8 +408,9 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
       late final String sha;
       try {
         bytes = Uint8List.fromList(c.generator());
-        if (bytes.isEmpty)
+        if (bytes.isEmpty) {
           throw StateError('Generated command stream is empty.');
+        }
         sha = calculateSha256(bytes);
       } catch (error) {
         _notice('Could not generate print bytes: $error. Nothing sent.');
@@ -570,9 +570,8 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
       record.status = status;
       record.level2 = l2;
       record.level3 = l3;
-      record.scannedPayload = _scanInputController.text.isEmpty
-          ? null
-          : _scanInputController.text;
+      record.scannedPayload =
+          _scanInputController.text.isEmpty ? null : _scanInputController.text;
     });
   }
 
@@ -789,8 +788,8 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
                               color: isConnected
                                   ? Colors.green
                                   : _isConnecting
-                                  ? Colors.orange
-                                  : Colors.grey[700],
+                                      ? Colors.orange
+                                      : Colors.grey[700],
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -833,10 +832,10 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
                                   color: isSelected
                                       ? Colors.blue.withValues(alpha: 0.1)
                                       : (isTarget
-                                            ? Colors.amber.withValues(
-                                                alpha: 0.15,
-                                              )
-                                            : null),
+                                          ? Colors.amber.withValues(
+                                              alpha: 0.15,
+                                            )
+                                          : null),
                                   margin: const EdgeInsets.symmetric(
                                     vertical: 4,
                                   ),
@@ -866,7 +865,7 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
                                     onTap: _controlsLocked
                                         ? null
                                         : () =>
-                                              setState(() => _selectPrinter(p)),
+                                            setState(() => _selectPrinter(p)),
                                   ),
                                 );
                               },
@@ -1051,8 +1050,7 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
       runSpacing: 12,
       children: cases.map((c) {
         final record = _currentRecords[c.id];
-        final status =
-            record?.status ??
+        final status = record?.status ??
             (c.isSupportedInSdk
                 ? CaseResultStatus.notTested
                 : CaseResultStatus.notSupportedSdk);
@@ -1110,9 +1108,8 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
                         : (c.unsupportedSdkReason ?? 'Not supported in SDK'),
                     style: TextStyle(
                       fontSize: 11,
-                      color: c.isSupportedInSdk
-                          ? Colors.grey
-                          : Colors.deepOrange,
+                      color:
+                          c.isSupportedInSdk ? Colors.grey : Colors.deepOrange,
                     ),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
@@ -1121,8 +1118,7 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
-                      onPressed:
-                          (!_controlsLocked &&
+                      onPressed: (!_controlsLocked &&
                               isConnected &&
                               allowExecution &&
                               c.isSupportedInSdk)
@@ -1352,8 +1348,8 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
                             ),
                             backgroundColor:
                                 _scanInputController.text == c.expectedPayload
-                                ? Colors.green
-                                : Colors.red,
+                                    ? Colors.green
+                                    : Colors.red,
                           ),
                       ],
                     ),
@@ -1395,9 +1391,9 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
                 OutlinedButton.icon(
                   onPressed: canReview
                       ? () => _updateActiveResult(
-                          record,
-                          CaseResultStatus.printed,
-                        )
+                            record,
+                            CaseResultStatus.printed,
+                          )
                       : null,
                   icon: const Icon(Icons.print, size: 16),
                   label: const Text('PRINTED (Output Seen)'),
@@ -1406,9 +1402,9 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
                 OutlinedButton.icon(
                   onPressed: canReview
                       ? () => _updateActiveResult(
-                          record,
-                          CaseResultStatus.notSupportedDevice,
-                        )
+                            record,
+                            CaseResultStatus.notSupportedDevice,
+                          )
                       : null,
                   icon: const Icon(Icons.block, size: 16),
                   label: const Text('N/S-DEVICE (No Command Support)'),
@@ -1419,9 +1415,9 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
                 OutlinedButton.icon(
                   onPressed: canReview
                       ? () => _updateActiveResult(
-                          record,
-                          CaseResultStatus.partial,
-                        )
+                            record,
+                            CaseResultStatus.partial,
+                          )
                       : null,
                   icon: const Icon(Icons.remove, size: 16),
                   label: const Text('PARTIAL'),

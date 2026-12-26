@@ -120,8 +120,9 @@ class FlutterThermalPrinterTransport implements HardwarePrinterTransport {
   }
 
   void _requireStoppedScan() {
-    if (_scanActive)
+    if (_scanActive) {
       throw StateError('Stop discovery before printing or connecting.');
+    }
   }
 
   FlutterThermalPrinterTransport() {
@@ -166,29 +167,29 @@ class FlutterThermalPrinterTransport implements HardwarePrinterTransport {
 
   @override
   Future<void> stopScan() => _exclusive(() async {
-    if (!_scanActive) return;
-    await FlutterThermalPrinter.instance.stopScan();
-    _scanActive = false;
-  });
+        if (!_scanActive) return;
+        await FlutterThermalPrinter.instance.stopScan();
+        _scanActive = false;
+      });
 
   @override
   Future<bool> connect(DiscoveredPrinter printer) => _exclusive(() async {
-    _requireStoppedScan();
-    final raw = printer.rawDevice;
-    if (raw is Printer) {
-      return FlutterThermalPrinter.instance.connect(raw);
-    }
-    return false;
-  });
+        _requireStoppedScan();
+        final raw = printer.rawDevice;
+        if (raw is Printer) {
+          return FlutterThermalPrinter.instance.connect(raw);
+        }
+        return false;
+      });
 
   @override
   Future<void> disconnect(DiscoveredPrinter printer) => _exclusive(() async {
-    _requireStoppedScan();
-    final raw = printer.rawDevice;
-    if (raw is Printer) {
-      await FlutterThermalPrinter.instance.disconnect(raw);
-    }
-  });
+        _requireStoppedScan();
+        final raw = printer.rawDevice;
+        if (raw is Printer) {
+          await FlutterThermalPrinter.instance.disconnect(raw);
+        }
+      });
 
   @override
   Future<WriteDiagnosticInfo> write(
@@ -265,9 +266,8 @@ class FlutterThermalPrinterTransport implements HardwarePrinterTransport {
             CharacteristicProperty.write,
           );
           final requestedMtu = Platform.isMacOS ? 150 : 500;
-          final mtu = Platform.isWindows
-              ? 50
-              : await raw.requestMtu(requestedMtu);
+          final mtu =
+              Platform.isWindows ? 50 : await raw.requestMtu(requestedMtu);
           final maxChunkSize = (mtu > 3) ? (mtu - 3) : 20;
 
           for (var i = 0; i < bytes.length; i += maxChunkSize) {
@@ -438,8 +438,7 @@ class MockHardwarePrinterTransport implements HardwarePrinterTransport {
         duration: const Duration(milliseconds: 5),
         isSuccess: false,
         exceptionType: 'SocketException',
-        exceptionMessage:
-            failureErrorMessage ??
+        exceptionMessage: failureErrorMessage ??
             'Simulated BLE write timeout / characteristic not found',
       );
     }

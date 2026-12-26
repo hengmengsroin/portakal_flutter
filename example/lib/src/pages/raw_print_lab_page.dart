@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
@@ -233,11 +232,11 @@ class _RawPrintLabPageState extends State<RawPrintLabPage> {
   }
 
   String _outcomeText(LabSimulationResult result) => switch (result.outcome) {
-    LabWriteOutcome.accepted => 'Virtual sink accepted the job.',
-    LabWriteOutcome.rejected => 'Connection rejected; no bytes sent.',
-    LabWriteOutcome.uncertain =>
-      'Uncertain delivery: acknowledgement lost. No automatic replay.',
-  };
+        LabWriteOutcome.accepted => 'Virtual sink accepted the job.',
+        LabWriteOutcome.rejected => 'Connection rejected; no bytes sent.',
+        LabWriteOutcome.uncertain =>
+          'Uncertain delivery: acknowledgement lost. No automatic replay.',
+      };
 
   @override
   Widget build(BuildContext context) {
