@@ -74,7 +74,8 @@ Future<List<int>> _samplePixels(
     );
     final image = await boundary.toImage(pixelRatio: 1);
     try {
-      final data = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+      final data =
+          (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
       return [
         for (final sample in samples)
           data.getUint32(
@@ -154,32 +155,35 @@ void main() {
   testWidgets('invalid scenes show an unavailable state without painting',
       (tester) async {
     final semantics = tester.ensureSemantics();
-    addTearDown(semantics.dispose);
-
-    for (final dimensions in [
-      (0, 100, 203),
-      (200, 0, 203),
-      (200, 100, 0),
-      (-200, 100, 203),
-    ]) {
-      await tester.pumpWidget(
-        _host(
-          PreviewScene(
-            widthDots: dimensions.$1,
-            heightDots: dimensions.$2,
-            dpi: dimensions.$3,
-            items: const [],
+    try {
+      for (final dimensions in [
+        (0, 100, 203),
+        (200, 0, 203),
+        (200, 100, 0),
+        (-200, 100, 203),
+      ]) {
+        await tester.pumpWidget(
+          _host(
+            PreviewScene(
+              widthDots: dimensions.$1,
+              heightDots: dimensions.$2,
+              dpi: dimensions.$3,
+              items: const [],
+            ),
+            size: const Size(100, 100),
           ),
-          size: const Size(100, 100),
-        ),
-      );
-      expect(find.text('Preview unavailable'), findsOneWidget);
-      expect(_insidePreview(CustomPaint), findsNothing);
-      expect(
-        tester.getSemantics(find.byType(LabelPreview)).label,
-        contains('invalid label dimensions or DPI'),
-      );
-      expect(tester.takeException(), isNull);
+        );
+        expect(find.text('Preview unavailable'), findsOneWidget);
+        expect(_insidePreview(CustomPaint), findsNothing);
+        expect(
+          tester.getSemantics(find.byType(LabelPreview)).label,
+          contains('invalid label dimensions or DPI'),
+        );
+        expect(tester.takeException(), isNull);
+      }
+    } finally {
+      // Flutter verifies active semantics handles before addTearDown runs.
+      semantics.dispose();
     }
   });
 

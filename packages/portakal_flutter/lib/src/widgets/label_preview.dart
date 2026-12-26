@@ -99,8 +99,7 @@ class LabelPreview extends StatelessWidget {
           // optional; prefer a visible canvas if a parent has very little room.
           const metadataBarHeight = 18.0;
           final displayMeta = showMeta &&
-              (!hasFiniteHeight ||
-                  constraints.maxHeight > metadataBarHeight);
+              (!hasFiniteHeight || constraints.maxHeight > metadataBarHeight);
           final metaHeight = displayMeta ? metadataBarHeight : 0.0;
           final maxCanvasHeight = hasFiniteHeight
               ? constraints.maxHeight - metaHeight
