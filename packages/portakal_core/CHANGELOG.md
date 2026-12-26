@@ -1,3 +1,10 @@
+## Unreleased
+
+- Preserve continuous ESC/POS raster receipt geometry across successive bands; expand the simulated canvas to fit recognized raster extents and reject zero-size raster headers.
+- Add merchant-safe `writePrintJob` with connection-only retries and typed uncertain delivery errors. The legacy replaying `writeWithRetry` API is retained for compatibility and documented as unsuitable for physical print jobs.
+- Reject non-positive chunk sizes and negative delay/retry settings before transport I/O; snapshot bytes across asynchronous chunk writes.
+- Deeply snapshot raw command and raster buffers when resolving jobs, preserving the exact reviewed bytes. Add `ResolvedLabel.snapshot()` for manually constructed jobs; preserve the legacy const constructor.
+
 ## 1.3.0
 
 ### Added

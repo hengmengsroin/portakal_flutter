@@ -11,7 +11,7 @@ Supports **ESC/POS, TSC (TSPL2), ZPL II, EPL2, CPCL, DPL, IPL, SBPL, and Star PR
 - **Byte-Native by Default** — `.compile()`, `.compileResolved()`, and `.toBytes()` return authoritative `Uint8List` byte streams.
 - **Full Character Encoding Engine** supporting CP437, CP850, CP858 (Euro €), CP1252, CP866 (Cyrillic), CP857 (Turkish), and UTF-8.
 - **1-Bit Bitmap & Dithering Pipeline** (Floyd-Steinberg, Atkinson, Ordered Bayer, Threshold).
-- **Transport Contracts & Resilient Retry Helpers** (`PrinterTransport`, `chunkedWrite`, `writeWithRetry`).
+- **Transport Contracts & Merchant-Safe Transmission** (`PrinterTransport`, `chunkedWrite`, `writePrintJob`).
 - **9 Diagnostic Parsers & Pure-Dart SVG Preview Generator** (`renderPreview`, `renderPreviewScene`).
 - **Preview from bytes** — `previewFromBytes(Uint8List)` bridges TSC/TSPL, CPCL, and ESC/POS byte streams to `PreviewScene` (including bitmap, 1D barcode, and QR code rendering) with structured diagnostics (simulated output).
 
@@ -41,7 +41,7 @@ void main() {
     ..qrcode('https://example.com/invoice/9988', const QRCodeOptions(x: 10, y: 130, cellWidth: 3))
     ..box(const BoxOptions(x: 5, y: 5, width: 620, height: 380, thickness: 2));
 
-  // 2. Resolve once into canonical logical print job
+  // 2. Resolve once into an immutable logical print job
   final ResolvedLabel job = builder.resolve();
 
   // 3. Render pure-Dart SVG preview string for web / backend visual verification
@@ -99,7 +99,7 @@ await socket.close();
 ```
 
 > [!WARNING]
-> Never decode printer byte streams as UTF-8 strings. Printer streams contain binary bitmap matrices, custom code page bytes, and hardware escape sequences.
+> Never decode printer byte streams as UTF-8 strings. Printer streams contain binary bitmap matrices, custom code page bytes, and hardware escape sequences. For non-idempotent physical prints, use `writePrintJob` instead of the legacy `writeWithRetry`: an ambiguous write is never automatically replayed. See [Transport & Retries](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/transport.md).
 
 ---
 
@@ -108,6 +108,9 @@ await socket.close();
 - **`UnsupportedFeatureError`**: The chosen printer protocol does not support the requested primitive (e.g. geometric boxes on ESC/POS stream printers).
 - **`EncodingError` / `UnsupportedCharacterException`**: Text contains characters outside the active code page.
 - **`InvalidConfigError`**: Invalid job dimensions or configuration parameters.
+- **`PrintOutcomeUnknownError`**: A transport write failed after transmission started. This is neither a confirmed success nor a safe-to-retry failure; inspect the physical output before reprinting.
+
+`builder.resolve()` snapshots the list and mutable raster/raw bytes. If constructing a `ResolvedLabel` directly with the legacy const constructor, call `.snapshot()` before preview and compilation to obtain the same read-only guarantee.
 
 ---
 

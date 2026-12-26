@@ -1,0 +1,62 @@
+# Merchant application adoption gate
+
+Baseline: Portakal main `2d88178a89756f4e930ac066a8cc5ff5cc25f1da` (1.3.0);
+Thnam app dev `4c19a7bf846df2d1749cb62ef296ef98390cbc84`. No Thnam
+production or dependency changes.
+
+## Contract
+
+- Resolve and snapshot the label once, preview it, then compile that exact
+  job. The resolved bitmap/raw bytes cannot be changed after resolution.
+- Use strict compiler policy for supported features. A simulated preview
+  is not proof that a specific printer accepts or prints the job.
+- Preserve merchant-approved paper sizes, monochrome raster polarity,
+  padding, cut/advance semantics, one-job copy count and device-specific
+  transport configuration. Render Khmer into raster data where printer
+  font shaping is not verified.
+- Retry connection establishment only. Never retry an ambiguous physical
+  write automatically; maintain operator-approved reprint and existing
+  merchant operational continuity. The new `writePrintJob` helper follows
+  that policy. The existing Thnam executor already has connection recovery
+  and uncertainty handling; do **not** replace it just to adopt this SDK.
+
+## Compatibility replay (virtual, not physical)
+
+Generated a synthetic 640×1120 bitmap (80×140 mm on Thnam's 8 dots/mm
+grid) using Thnam's exact `DeliveryRasterCommands` source from the
+named commit. No customer/receipt information was accessed. Exercised
+ordinary and compact modes and both TSPL bitmap polarity settings.
+
+| Existing byte stream | 1.3.0 raw preview | After this change | Remaining gate |
+| --- | --- | --- | --- |
+| TSPL normal / compact, either polarity | Partial, 639×1119 nominal | Unchanged | Device polarity and 8-dot/mm geometry must be explicit; cannot infer ink polarity from raw bytes |
+| ZPL normal / compact | Failed, unsupported protocol | Unchanged | Implement/validate raw ZPL graphics preview |
+| CPCL normal EG | Partial, no bitmap items | Unchanged | Map expanded graphics |
+| CPCL compact CG | Failed, unsupported binary framing | Unchanged | Length-bounded binary CG parser and raster-pixel tests |
+| ESC/POS normal raster | Partial, cropped to 639×400 | Partial, 640×1120 | Device clipping and feed/cut are still simulated |
+| ESC/POS compact raster | Partial, cropped to 639×400 | Partial, 639×1120 | Canvas width is nominal when rightmost white bytes are cropped |
+
+The ESC/POS correction removes the extra eight invented rows between raster
+bands and expands the effective canvas for recognized images. Normal-mode
+band geometry follows the [Epson GS v 0 reference](https://download4.epson.biz/sec_pubs/pos/reference_en/escpos/gs_lv_0.html);
+the existing command is still model-dependent and no hardware support is
+inferred. Non-normal modes remain diagnostic/approximate. Partial or failed
+reconstruction must not be presented as the exact physical result.
+
+## Adoption order
+
+1. Publish only after package tests, API compatibility review and approval.
+2. For Thnam, start with an optional diagnostic preview in development, not
+   a replacement for the existing raster preview, print commands or executor.
+3. Close raw CPCL EG/CG and ZPL mismatches and explicit TSPL bitmap polarity
+   using byte-length framing and exact pixel comparisons. Check real
+   delivery, invoice, prescription and product-label fixture shapes.
+4. Smoke test Windows, Android, iOS and applicable transport combinations
+   with the same merchant-approved physical printers. Compare label
+   dimensions, Khmer legibility, QR/barcode scanning, repeated jobs,
+   uncertain delivery and deliberate reprints. Record printer/firmware and
+   actual outputs. Only then replace duplicate production code one family
+   at a time.
+
+No new paid infrastructure, hardware access, package publication, main
+merge or merchant deployment is part of this change.

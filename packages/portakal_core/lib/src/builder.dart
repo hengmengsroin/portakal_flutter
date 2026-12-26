@@ -444,7 +444,7 @@ class LabelBuilder {
       gap: _config.gap ?? 3,
       gapOffset: _config.gapOffset ?? 0,
       unit: unit,
-      elements: List.unmodifiable(_elements),
-    );
+      elements: _elements,
+    ).snapshot();
   }
 }

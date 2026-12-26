@@ -31,3 +31,22 @@ class EncodingError extends PortakalError {
   @override
   String toString() => 'EncodingError: $message';
 }
+
+/// A write failed after transmission began; physical output is uncertain.
+class PrintOutcomeUnknownError extends PortakalError {
+  /// Bytes accepted by completed transport writes, not confirmed printed.
+  final int bytesAcceptedByTransport;
+  final int totalBytes;
+
+  /// Original transport failure, retained for diagnostics.
+  final Object cause;
+
+  PrintOutcomeUnknownError({
+    required this.bytesAcceptedByTransport,
+    required this.totalBytes,
+    required this.cause,
+  }) : super('Print outcome unknown; do not automatically resend the job');
+
+  @override
+  String toString() => 'PrintOutcomeUnknownError: $message';
+}

@@ -96,25 +96,56 @@ Future<void> sendLargePrintJob(PrinterTransport transport, Uint8List printBytes)
 
 ---
 
-## 4. Exponential Backoff Retries (`writeWithRetry`)
+## 4. Safe Physical Print Jobs (`writePrintJob`)
 
-For wireless or lossy connections, `writeWithRetry()` handles automatic reconnection and retries with exponential backoff:
+A timeout or write error can occur **after** a device accepted part or all of
+the job. Replaying the entire byte stream can print a second invoice, label,
+or kick a cash drawer twice. Use the connection-only retry helper for
+non-idempotent merchant printing.
 
 ```dart
 import 'dart:typed_data';
 import 'package:portakal_core/portakal_core.dart';
 
-Future<void> sendReliableJob(PrinterTransport transport, Uint8List printBytes) async {
-  await writeWithRetry(
-    transport,
-    printBytes,
-    const RetryOptions(
-      maxRetries: 3,       // Max retry attempts (default: 3)
-      initialDelay: 500,   // Initial delay in ms (default: 500ms)
-    ),
-  );
+Future<void> sendJob(PrinterTransport transport, Uint8List bytes) async {
+  try {
+    await writePrintJob(
+      transport,
+      bytes,
+      connectionRetry: const RetryOptions(maxRetries: 2, initialDelay: 500),
+      // Optional: prefer a measured hardware-specific BLE chunk size.
+      chunks: const ChunkOptions(chunkSize: 512, chunkDelay: 20),
+    );
+  } on PrintOutcomeUnknownError {
+    // Report uncertainty; do not automatically send again.
+    // Let the operator inspect the physical output and deliberately reprint.
+    rethrow;
+  }
 }
 ```
+
+Connection failures before the first write are retried up to the configured
+limit, with exponential delays capped at 30 seconds. Once a write is
+attempted, the helper makes no automatic replay or reconnection. A later
+chunk failure aborts the remaining chunks; the error records only bytes
+accepted by completed transport calls, **not confirmed physical output**.
+A successful return likewise means transport acceptance, not proof of
+physical printing.
+
+Adapter responsibilities:
+
+- Enforce connection and write deadlines; a Dart timeout by itself does not
+  cancel pending device I/O. Settle or close the affected channel before reusing it.
+- Serialize jobs on the same printer; never interleave chunks of distinct jobs.
+- Keep print bytes unchanged during delivery. The helper snapshots them before
+  I/O, including while a connection is being established.
+- Recover the channel after uncertainty; do not automatically replay or use
+  a persistent merchant-wide lock. Require deliberate reprint when appropriate.
+
+The existing `writeWithRetry` helper retains its historical behavior, including
+replaying a write after failure. It is only appropriate if the underlying
+operation is demonstrably idempotent. Do not use it to deliver physical print
+jobs. The existing `chunkedWrite` is a low-level no-retry helper.
 
 ---
 
