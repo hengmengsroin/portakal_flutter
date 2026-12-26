@@ -416,6 +416,7 @@ PreviewFromBytesResult _previewZplRaster(
         rowBytes < 1 || rowBytes > count ||
         count % rowBytes != 0 || transmitted != count ||
         count > 512 * 1024 - totalBytes ||
+        x > width || y > height ||
         x + rowBytes * 8 > width || y + count ~/ rowBytes > height) {
       return fail('Invalid ZPL graphic count, dimensions, or canvas bounds.');
     }
