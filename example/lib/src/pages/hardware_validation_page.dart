@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -40,12 +41,18 @@ class CaseExecutionRecord {
 class HardwareValidationPage extends StatefulWidget {
   final HardwarePrinterTransport transport;
   final String targetDeviceName;
+  /// Initial protocol and optional approved template case for that protocol.
+  /// A custom case must use a distinct ID from the canonical suite cases.
+  final ValidationProtocol? initialProtocol;
+  final HardwareValidationCase? customCase;
 
   const HardwareValidationPage({
     super.key,
     required this.transport,
     this.targetDeviceName = 'Printer0001-328F',
-  });
+    this.initialProtocol,
+    this.customCase,
+  }) : assert(customCase == null || initialProtocol != null);
 
   @override
   State<HardwareValidationPage> createState() => _HardwareValidationPageState();
@@ -57,11 +64,17 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
   final List<DiscoveredPrinter> _discoveredPrinters = [];
   DiscoveredPrinter? _selectedPrinter;
   bool _isScanning = false;
+  bool _operationInProgress = false;
+  int _selectionGeneration = 0;
+  int _printerStreamRevision = 0;
+  StreamSubscription<List<DiscoveredPrinter>>? _printerSubscription;
   bool _isConnecting = false;
   String _connectionStatus = 'Disconnected';
 
-  // Map of (Protocol -> (CaseID -> Record))
-  final Map<ValidationProtocol, Map<String, CaseExecutionRecord>> _records = {};
+  // Preserve results per physical device, protocol and case. Never export a
+  // result obtained on printer A as evidence for printer B.
+  final Map<String?, Map<ValidationProtocol, Map<String, CaseExecutionRecord>>>
+      _recordsByPrinter = {};
   CaseExecutionRecord? _lastActiveRecord;
   bool _overrideUnsupportedProbe = false;
 
@@ -70,8 +83,82 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
   ProtocolValidationSuite get _currentSuite =>
       ProtocolRegistry.getSuite(_activeProtocol);
 
+  bool get _controlsLocked => _operationInProgress || _isScanning;
+
+  Iterable<HardwareValidationCase> _casesFor(ProtocolValidationSuite suite) sync* {
+    final custom = widget.customCase;
+    if (custom != null &&
+        widget.initialProtocol == suite.protocol &&
+        !suite.cases.any((c) => c.id == custom.id)) {
+      yield custom;
+    }
+    yield* suite.cases;
+  }
+
+  Map<ValidationProtocol, Map<String, CaseExecutionRecord>> _recordsFor(
+    String? printerId,
+  ) =>
+      _recordsByPrinter.putIfAbsent(printerId, () => {
+            for (final suite in ProtocolRegistry.allSuites)
+              suite.protocol: {
+                for (final c in _casesFor(suite))
+                  c.id: CaseExecutionRecord(
+                    testCase: c,
+                    status: c.isSupportedInSdk
+                        ? CaseResultStatus.notTested
+                        : CaseResultStatus.notSupportedSdk,
+                    level2: c.isSupportedInSdk ? 'N/T' : 'N/S-SDK',
+                    level3: c.isSupportedInSdk ? 'N/T' : 'N/S-SDK',
+                  ),
+              },
+          });
+
   Map<String, CaseExecutionRecord> get _currentRecords =>
-      _records[_activeProtocol]!;
+      _recordsFor(_selectedPrinter?.id)[_activeProtocol]!;
+
+  void _clearActiveVerification() {
+    _lastActiveRecord = null;
+    _scanInputController.clear();
+    _overrideUnsupportedProbe = false;
+  }
+
+  void _selectPrinter(DiscoveredPrinter? printer) {
+    if (_selectedPrinter?.id != printer?.id ||
+        (_selectedPrinter?.isConnected == true &&
+            printer?.isConnected != true)) {
+      _selectionGeneration++;
+      _clearActiveVerification();
+    }
+    _selectedPrinter = printer;
+    _connectionStatus = printer?.isConnected == true
+        ? 'Connected'
+        : 'Disconnected';
+  }
+
+  bool _isCurrentTransport(HardwarePrinterTransport transport) =>
+      mounted && identical(widget.transport, transport);
+
+  bool _beginOperation() {
+    if (_operationInProgress) return false;
+    setState(() => _operationInProgress = true);
+    return true;
+  }
+
+  void _finishOperation() {
+    if (mounted) setState(() => _operationInProgress = false);
+  }
+
+  DiscoveredPrinter? _findPrinter(String id) {
+    for (final printer in _discoveredPrinters) {
+      if (printer.id == id) return printer;
+    }
+    return null;
+  }
+
+  void _refreshDiscoveredPrinter(DiscoveredPrinter printer) {
+    final index = _discoveredPrinters.indexWhere((p) => p.id == printer.id);
+    if (index >= 0) _discoveredPrinters[index] = printer;
+  }
 
   bool get _isProbeFailed {
     final probeId = _currentSuite.capabilityProbeCaseId;
@@ -83,228 +170,352 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
   @override
   void initState() {
     super.initState();
+    _activeProtocol = widget.initialProtocol ?? ValidationProtocol.escpos;
+    _listenToTransport();
+  }
 
-    // Initialize session records for all 9 protocols
-    for (final suite in ProtocolRegistry.allSuites) {
-      final map = <String, CaseExecutionRecord>{};
-      for (final c in suite.cases) {
-        map[c.id] = CaseExecutionRecord(
-          testCase: c,
-          status: c.isSupportedInSdk
-              ? CaseResultStatus.notTested
-              : CaseResultStatus.notSupportedSdk,
-          level2: c.isSupportedInSdk ? 'N/T' : 'N/S-SDK',
-          level3: c.isSupportedInSdk ? 'N/T' : 'N/S-SDK',
-        );
-      }
-      _records[suite.protocol] = map;
-    }
-
-    widget.transport.printersStream.listen((printers) {
-      if (!mounted) return;
-      setState(() {
-        _discoveredPrinters
-          ..clear()
-          ..addAll(printers);
-
-        if (_selectedPrinter == null) {
-          for (final p in _discoveredPrinters) {
-            if (p.name.contains(widget.targetDeviceName)) {
-              _selectedPrinter = p;
-              if (p.isConnected) _connectionStatus = 'Connected';
-              break;
+  void _listenToTransport() {
+    final transport = widget.transport;
+    _printerSubscription = transport.printersStream.listen(
+      (printers) {
+        if (!_isCurrentTransport(transport)) return;
+        setState(() {
+          _printerStreamRevision++;
+          _discoveredPrinters
+            ..clear()
+            ..addAll(printers);
+          final selected = _selectedPrinter;
+          if (selected == null) {
+            for (final p in _discoveredPrinters) {
+              if (p.name.contains(widget.targetDeviceName)) {
+                _selectPrinter(p);
+                break;
+              }
             }
+          } else {
+            // An absent printer must not retain a stale connected flag.
+            _selectPrinter(
+              _findPrinter(selected.id) ?? selected.copyWith(isConnected: false),
+            );
           }
-        } else {
-          final updated = _discoveredPrinters.firstWhere(
-            (p) => p.id == _selectedPrinter!.id,
-            orElse: () => _selectedPrinter!,
-          );
-          _selectedPrinter = updated;
-          if (updated.isConnected) {
-            _connectionStatus = 'Connected';
-          }
-        }
-      });
-    });
+          if (_isScanning) _connectionStatus = 'Scanning';
+        });
+      },
+      onError: (Object error) {
+        if (!_isCurrentTransport(transport)) return;
+        setState(() {
+          _printerStreamRevision++;
+          _discoveredPrinters.clear();
+          _selectPrinter(_selectedPrinter?.copyWith(isConnected: false));
+          _connectionStatus = 'Discovery Error: $error';
+        });
+      },
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant HardwareValidationPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.transport, widget.transport)) {
+      unawaited(_printerSubscription?.cancel());
+      _discoveredPrinters.clear();
+      _recordsByPrinter.clear();
+      _selectPrinter(null);
+      _isScanning = false;
+      _isConnecting = false;
+      _listenToTransport();
+    }
+    if (oldWidget.initialProtocol != widget.initialProtocol ||
+        !identical(oldWidget.customCase, widget.customCase)) {
+      _selectionGeneration++;
+      _recordsByPrinter.clear();
+      _clearActiveVerification();
+      _activeProtocol = widget.initialProtocol ?? _activeProtocol;
+    }
   }
 
   @override
   void dispose() {
+    // The app owns the transport; routes only borrow it.
+    unawaited(_printerSubscription?.cancel());
     _scanInputController.dispose();
-    widget.transport.dispose();
     super.dispose();
   }
 
   Future<void> _startScan() async {
+    if (_isScanning || !_beginOperation()) return;
+    final transport = widget.transport;
     setState(() {
       _isScanning = true;
       _connectionStatus = 'Scanning';
     });
     try {
-      await widget.transport.startScan();
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _connectionStatus = 'Scan Error: $e');
+      await transport.startScan();
+    } catch (error) {
+      if (!_isCurrentTransport(transport)) return;
+      setState(() {
+        _isScanning = false;
+        _connectionStatus = 'Scan Error: $error';
+      });
+    } finally {
+      _finishOperation();
     }
   }
 
   Future<void> _stopScan() async {
-    await widget.transport.stopScan();
-    if (!mounted) return;
-    setState(() {
-      _isScanning = false;
-      if (_selectedPrinter == null || !_selectedPrinter!.isConnected) {
-        _connectionStatus = 'Disconnected';
-      }
-    });
+    if (!_isScanning || !_beginOperation()) return;
+    final transport = widget.transport;
+    try {
+      await transport.stopScan();
+      if (!_isCurrentTransport(transport)) return;
+      setState(() {
+        _isScanning = false;
+        _connectionStatus = _selectedPrinter?.isConnected == true
+            ? 'Connected'
+            : 'Disconnected';
+      });
+    } catch (error) {
+      if (!_isCurrentTransport(transport)) return;
+      // Scanning may still be active. Do not permit a concurrent write;
+      // the operator may try Stop again.
+      setState(() => _connectionStatus = 'Stop Scan Error: $error');
+    } finally {
+      _finishOperation();
+    }
   }
 
   Future<void> _toggleConnect(DiscoveredPrinter printer) async {
-    if (printer.isConnected) {
-      setState(() => _connectionStatus = 'Disconnecting');
-      await widget.transport.disconnect(printer);
-      if (!mounted) return;
+    final latest = _findPrinter(printer.id);
+    if (_controlsLocked || latest == null || !_beginOperation()) return;
+    final transport = widget.transport;
+    final revision = _printerStreamRevision;
+    final disconnecting = latest.isConnected;
+    setState(() {
+      _selectPrinter(latest);
+      _isConnecting = true;
+      _connectionStatus = disconnecting ? 'Disconnecting' : 'Connecting';
+    });
+    try {
+      final bool connected;
+      if (disconnecting) {
+        await transport.disconnect(latest);
+        connected = false;
+      } else {
+        connected = await transport.connect(latest);
+      }
+      if (!_isCurrentTransport(transport)) return;
+      final updated = _findPrinter(latest.id);
+      // Do not replace a newer disconnect/loss event with a stale positive
+      // return from connect. A positive return without stream changes is the
+      // authoritative connect result for transports that do not emit immediately.
+      final stillConnected = connected &&
+          (revision == _printerStreamRevision || updated?.isConnected == true);
+      final result = (updated ?? latest).copyWith(isConnected: stillConnected);
       setState(() {
-        _selectedPrinter = printer.copyWith(isConnected: false);
-        _connectionStatus = 'Disconnected';
-      });
-    } else {
-      setState(() {
-        _isConnecting = true;
-        _connectionStatus = 'Connecting';
-      });
-      final ok = await widget.transport.connect(printer);
-      if (!mounted) return;
-      setState(() {
-        _isConnecting = false;
-        if (ok) {
-          _selectedPrinter = printer.copyWith(isConnected: true);
-          _connectionStatus = 'Connected';
-        } else {
+        _refreshDiscoveredPrinter(result);
+        _selectPrinter(result);
+        if (!disconnecting && !stillConnected) {
           _connectionStatus = 'Connection Failed';
         }
       });
+    } catch (error) {
+      if (!_isCurrentTransport(transport)) return;
+      setState(() {
+        final result = (_findPrinter(latest.id) ?? latest)
+            .copyWith(isConnected: false);
+        _refreshDiscoveredPrinter(result);
+        _selectPrinter(result);
+        _connectionStatus = 'Connection Error: $error';
+      });
+    } finally {
+      if (_isCurrentTransport(transport)) {
+        setState(() => _isConnecting = false);
+      }
+      _finishOperation();
     }
   }
 
-  Future<void> _executeCase(HardwareValidationCase c) async {
-    if (!c.isSupportedInSdk) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            c.unsupportedSdkReason ?? 'Feature not supported in current SDK.',
-          ),
-        ),
-      );
-      return;
-    }
-
-    if (_selectedPrinter == null || !_selectedPrinter!.isConnected) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please connect to a printer first.')),
-      );
-      return;
-    }
-
-    if (c.requiresCutter) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Cutter Warning'),
-          content: const Text(
-            'This test will activate the printer cutter.\n\n'
-            'Ensure the paper path is clear. If this device lacks a cutter, '
-            'you may mark the result as N/S-DEVICE.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Proceed with Cut'),
-            ),
-          ],
-        ),
-      );
-
-      if (confirmed != true) return;
-    }
-
-    // 1. Generate exact binary command stream from Portakal
-    final bytes = c.generator();
-    final sha = calculateSha256(bytes);
-    final isMatch = c.expectedSha256 != null
-        ? (sha.toLowerCase() == c.expectedSha256!.toLowerCase())
-        : null;
-
-    setState(() {
-      _currentRecords[c.id]?.status = CaseResultStatus.sending;
-    });
-
-    // 2. Transmit raw bytes directly over transport and record diagnostics
-    final diag = await widget.transport.write(_selectedPrinter!, bytes);
-
-    final record = CaseExecutionRecord(
-      testCase: c,
-      generatedBytes: bytes,
-      generatedSha256: sha,
-      isGoldenMatch: isMatch,
-      status: diag.isSuccess
-          ? CaseResultStatus.sent
-          : CaseResultStatus.transportError,
-      level2: diag.isSuccess ? 'SENT' : 'FAIL',
-      level3: 'N/T',
-      diagnosticInfo: diag,
-      executedAt: DateTime.now(),
-    );
-
+  void _notice(String message) {
     if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  Future<void> _executeCase(
+    HardwareValidationCase c,
+    ValidationProtocol protocol,
+    String? printerId,
+  ) async {
+    if (_controlsLocked ||
+        protocol != _activeProtocol ||
+        printerId != _selectedPrinter?.id) {
+      return;
+    }
+    if (!c.isSupportedInSdk) {
+      _notice(c.unsupportedSdkReason ?? 'Feature not supported in current SDK.');
+      return;
+    }
+    if (!c.isDiagnostic && _isProbeFailed && !_overrideUnsupportedProbe) return;
+    final printer = _selectedPrinter;
+    if (printer == null || !printer.isConnected) {
+      _notice('Please connect to a printer first.');
+      return;
+    }
+
+    // Capture all execution identities and freeze the exact command stream
+    // before any dialog or transport await. Never re-read a mutable selection
+    // to choose the write target or the result's record map.
+    final transport = widget.transport;
+    final generation = _selectionGeneration;
+    final records = _currentRecords;
+    if (!records.containsKey(c.id) || !_beginOperation()) return;
     setState(() {
-      _currentRecords[c.id] = record;
-      _lastActiveRecord = record;
+      _lastActiveRecord = null;
       _scanInputController.clear();
     });
+    try {
+      late final Uint8List bytes;
+      late final String sha;
+      try {
+        bytes = Uint8List.fromList(c.generator());
+        if (bytes.isEmpty) throw StateError('Generated command stream is empty.');
+        sha = calculateSha256(bytes);
+      } catch (error) {
+        _notice('Could not generate print bytes: $error. Nothing sent.');
+        return;
+      }
 
-    if (!diag.isSuccess) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: Colors.red[800],
-          content: Text(
-            'Transport Error (${diag.exceptionType}): ${diag.exceptionMessage}',
+      final isMatch = c.expectedSha256 != null
+          ? sha.toLowerCase() == c.expectedSha256!.toLowerCase()
+          : null;
+      if (identical(c, widget.customCase) && isMatch == false) {
+        _notice('Template bytes changed from the approved hash. Nothing sent.');
+        return;
+      }
+
+      if (c.requiresCutter) {
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Cutter Warning'),
+            content: const Text(
+              'This test may activate the printer cutter.\n\n'
+              'Ensure the paper path is clear. If this device lacks a cutter, '
+              'do not proceed.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Proceed with Cut'),
+              ),
+            ],
           ),
-        ),
+        );
+        if (confirmed != true) return;
+      }
+
+      bool targetUnchanged() =>
+          _isCurrentTransport(transport) &&
+          generation == _selectionGeneration &&
+          _activeProtocol == protocol &&
+          _selectedPrinter?.id == printer.id &&
+          _selectedPrinter?.isConnected == true;
+      if (!targetUnchanged()) {
+        if (_isCurrentTransport(transport)) {
+          _notice('Printer changed or disconnected. Nothing sent.');
+        }
+        return;
+      }
+
+      setState(() {
+        records[c.id]?.status = CaseResultStatus.sending;
+        _lastActiveRecord = null;
+        _scanInputController.clear();
+      });
+
+      final started = DateTime.now();
+      WriteDiagnosticInfo diag;
+      try {
+        diag = await transport.write(printer, Uint8List.fromList(bytes));
+      } catch (error) {
+        // Some transports throw instead of returning diagnostics. A failure
+        // may follow a partial transfer; never silently retry the command.
+        diag = WriteDiagnosticInfo(
+          byteCount: bytes.length,
+          hexPreview: WriteDiagnosticInfo.formatHex(bytes),
+          sha256: sha,
+          startTime: started,
+          duration: DateTime.now().difference(started),
+          isSuccess: false,
+          exceptionType: error.runtimeType.toString(),
+          exceptionMessage: error.toString(),
+        );
+      }
+
+      if (!_isCurrentTransport(transport)) return;
+      final record = CaseExecutionRecord(
+        testCase: c,
+        generatedBytes: bytes,
+        generatedSha256: sha,
+        isGoldenMatch: isMatch,
+        status: diag.isSuccess
+            ? CaseResultStatus.sent
+            : CaseResultStatus.transportError,
+        // A successful transfer is not evidence of physical printing.
+        level2: 'N/T',
+        level3: 'N/T',
+        diagnosticInfo: diag,
+        executedAt: DateTime.now(),
       );
+
+      setState(() {
+        records[c.id] = record;
+        if (targetUnchanged()) {
+          _lastActiveRecord = record;
+        }
+      });
+
+      if (!diag.isSuccess) {
+        _notice('Transport Error (${diag.exceptionType}): '
+            '${diag.exceptionMessage}. Check physical output before retrying.');
+      }
+    } finally {
+      _finishOperation();
     }
   }
 
-  void _updateActiveResult(CaseResultStatus status) {
-    if (_lastActiveRecord == null) return;
-    final c = _lastActiveRecord!.testCase;
+  bool _canReview(CaseExecutionRecord record) =>
+      !_controlsLocked &&
+      _selectedPrinter?.isConnected == true &&
+      identical(_lastActiveRecord, record) &&
+      identical(_currentRecords[record.testCase.id], record) &&
+      record.diagnosticInfo?.isSuccess == true;
+
+  bool _canPass(CaseExecutionRecord record) =>
+      _canReview(record) &&
+      (!record.testCase.requiresScanner ||
+          (record.testCase.expectedPayload != null &&
+              _scanInputController.text == record.testCase.expectedPayload));
+
+  void _updateActiveResult(CaseExecutionRecord record, CaseResultStatus status) {
+    if (!_canReview(record)) return;
+    if (status == CaseResultStatus.pass && !_canPass(record)) return;
 
     String l2 = 'PASS';
     String l3 = 'PASS';
 
     switch (status) {
       case CaseResultStatus.pass:
-        l2 = 'PASS';
-        if (c.requiresScanner) {
-          final isMatch = _scanInputController.text == c.expectedPayload;
-          l3 = isMatch
-              ? 'PASS'
-              : (_scanInputController.text.isEmpty ? 'N/T' : 'FAIL');
-        } else {
-          l3 = 'PASS';
-        }
         break;
       case CaseResultStatus.printed:
-        l2 = 'PASS';
         l3 = 'N/T';
         break;
       case CaseResultStatus.partial:
-        l2 = 'PASS';
         l3 = 'PARTIAL';
         break;
       case CaseResultStatus.fail:
@@ -316,25 +527,28 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
         l3 = 'N/S-DEVICE';
         break;
       default:
-        l2 = 'N/T';
-        l3 = 'N/T';
+        return;
     }
 
     setState(() {
-      _lastActiveRecord!.status = status;
-      _lastActiveRecord!.level2 = l2;
-      _lastActiveRecord!.level3 = l3;
-      _currentRecords[_lastActiveRecord!.testCase.id] = _lastActiveRecord!;
+      record.status = status;
+      record.level2 = l2;
+      record.level3 = l3;
+      record.scannedPayload = _scanInputController.text.isEmpty
+          ? null
+          : _scanInputController.text;
     });
   }
 
   void _showSessionExportDialog() {
+    if (_controlsLocked) return;
     final sessionMap = {
       'schema_version': 1,
       'timestamp': DateTime.now().toIso8601String(),
-      'portakal_version': '0.3.0',
+      'portakal_version': '1.3.0',
       'protocol': _activeProtocol.id,
       'device': {
+        'id': _selectedPrinter?.id,
         'display_name': _selectedPrinter?.name ?? 'Unknown',
         'connection_type':
             _selectedPrinter?.connectionType.name.toUpperCase() ?? 'UNKNOWN',
@@ -351,6 +565,7 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
           'actual_sha256': r.generatedSha256,
           'expected_sha256': r.testCase.expectedSha256,
           'golden_match': r.isGoldenMatch,
+          'transport_attempted': r.diagnosticInfo != null,
           'transport_success': r.diagnosticInfo?.isSuccess ?? false,
           'duration_ms': r.diagnosticInfo?.duration.inMilliseconds,
           'hex_preview': r.diagnosticInfo?.hexPreview,
@@ -380,12 +595,15 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
         ),
         actions: [
           TextButton(
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: jsonStr));
-              Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Copied to clipboard!')),
-              );
+            onPressed: () async {
+              try {
+                await Clipboard.setData(ClipboardData(text: jsonStr));
+                if (!ctx.mounted || !mounted) return;
+                Navigator.pop(ctx);
+                _notice('Copied to clipboard!');
+              } catch (error) {
+                if (mounted) _notice('Could not copy session: $error');
+              }
             },
             child: const Text('Copy JSON'),
           ),
@@ -401,10 +619,9 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
   @override
   Widget build(BuildContext context) {
     final isConnected = _selectedPrinter?.isConnected ?? false;
-    final diagnosticCases =
-        _currentSuite.cases.where((c) => c.isDiagnostic).toList();
-    final protocolCases =
-        _currentSuite.cases.where((c) => !c.isDiagnostic).toList();
+    final cases = _casesFor(_currentSuite);
+    final diagnosticCases = cases.where((c) => c.isDiagnostic).toList();
+    final protocolCases = cases.where((c) => !c.isDiagnostic).toList();
 
     return Scaffold(
       appBar: AppBar(
@@ -415,7 +632,7 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
           IconButton(
             icon: const Icon(Icons.share),
             tooltip: 'Export Session JSON',
-            onPressed: _showSessionExportDialog,
+            onPressed: _controlsLocked ? null : _showSessionExportDialog,
           ),
         ],
       ),
@@ -465,12 +682,11 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
                               ),
                             );
                           }).toList(),
-                          onChanged: (val) {
+                          onChanged: _controlsLocked ? null : (val) {
                             if (val != null) {
                               setState(() {
                                 _activeProtocol = val;
-                                _lastActiveRecord = null;
-                                _overrideUnsupportedProbe = false;
+                                _clearActiveVerification();
                               });
                             }
                           },
@@ -510,7 +726,9 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
                       spacing: 8,
                       children: [
                         ElevatedButton.icon(
-                          onPressed: _isScanning ? _stopScan : _startScan,
+                          onPressed: _operationInProgress
+                              ? null
+                              : (_isScanning ? _stopScan : _startScan),
                           icon: Icon(_isScanning ? Icons.stop : Icons.search),
                           label: Text(_isScanning ? 'Stop' : 'Scan Bluetooth'),
                         ),
@@ -596,7 +814,7 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
                                       '${p.connectionType.name.toUpperCase()} • ${p.isConnected ? "Connected" : "Disconnected"}',
                                     ),
                                     trailing: ElevatedButton(
-                                      onPressed: _isConnecting
+                                      onPressed: _controlsLocked
                                           ? null
                                           : () => _toggleConnect(p),
                                       child: Text(
@@ -605,9 +823,9 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
                                             : 'Connect',
                                       ),
                                     ),
-                                    onTap: () {
-                                      setState(() => _selectedPrinter = p);
-                                    },
+                                    onTap: _controlsLocked
+                                        ? null
+                                        : () => setState(() => _selectPrinter(p)),
                                   ),
                                 );
                               },
@@ -626,6 +844,11 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  const Text(
+                    'Physical test bench: Print sends real bytes to the selected printer. No virtual test or transport success proves physical output.',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
+                  ),
+                  const SizedBox(height: 8),
                   // Protocol Warning / Notes Banner
                   if (_currentSuite.warning != null) ...[
                     Container(
@@ -712,7 +935,7 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
                           ),
                           const SizedBox(height: 8),
                           FilledButton.icon(
-                            onPressed: () {
+                            onPressed: _controlsLocked ? null : () {
                               setState(() {
                                 _overrideUnsupportedProbe = true;
                               });
@@ -769,6 +992,8 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
     bool isConnected, {
     required bool allowExecution,
   }) {
+    final protocol = _activeProtocol;
+    final printerId = _selectedPrinter?.id;
     return Wrap(
       spacing: 12,
       runSpacing: 12,
@@ -791,13 +1016,17 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        c.id,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15,
+                      Flexible(
+                        child: Text(
+                          c.id,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
+                          ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Chip(
                         label: Text(
                           status.label,
@@ -839,8 +1068,8 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
                     width: double.infinity,
                     child: ElevatedButton.icon(
                       onPressed:
-                          (isConnected && allowExecution && c.isSupportedInSdk)
-                              ? () => _executeCase(c)
+                          (!_controlsLocked && isConnected && allowExecution && c.isSupportedInSdk)
+                              ? () => _executeCase(c, protocol, printerId)
                               : null,
                       icon: const Icon(Icons.print, size: 16),
                       label: Text(
@@ -862,6 +1091,7 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
     final c = record.testCase;
     final isMatch = record.isGoldenMatch;
     final diag = record.diagnosticInfo;
+    final canReview = _canReview(record);
 
     return Card(
       color: record.status == CaseResultStatus.transportError
@@ -977,14 +1207,16 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
                           '• Write Result: ',
                           style: TextStyle(fontSize: 11),
                         ),
-                        Text(
-                          diag.isSuccess
-                              ? 'SUCCESS'
-                              : 'EXCEPTION / TRANSPORT ERROR',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: diag.isSuccess ? Colors.green : Colors.red,
+                        Flexible(
+                          child: Text(
+                            diag.isSuccess
+                                ? 'SENT (Not Physical PASS)'
+                                : 'EXCEPTION / TRANSPORT ERROR',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: diag.isSuccess ? Colors.green : Colors.red,
+                            ),
                           ),
                         ),
                       ],
@@ -1033,9 +1265,18 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
                               isDense: true,
                               border: OutlineInputBorder(),
                             ),
+                            enabled: canReview,
                             onChanged: (val) {
+                              if (!_canReview(record)) return;
                               setState(() {
                                 record.scannedPayload = val;
+                                // Editing scan evidence invalidates an earlier
+                                // full PASS until the operator confirms again.
+                                if (record.status == CaseResultStatus.pass &&
+                                    val != c.expectedPayload) {
+                                  record.status = CaseResultStatus.printed;
+                                  record.level3 = val.isEmpty ? 'N/T' : 'FAIL';
+                                }
                               });
                             },
                           ),
@@ -1070,26 +1311,42 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
             ),
             const SizedBox(height: 6),
+            Text(
+              diag?.isSuccess == true
+                  ? 'Bytes sent; physical output remains unverified until checked.'
+                  : 'Transfer failed or is uncertain. Inspect physical output before retrying.',
+              style: const TextStyle(fontSize: 12),
+            ),
+            if (c.requiresScanner && !_canPass(record))
+              const Text(
+                'Scan the expected matching payload before marking PASS.',
+                style: TextStyle(fontSize: 12),
+              ),
+            const SizedBox(height: 6),
             Wrap(
               spacing: 8,
               runSpacing: 6,
               children: [
                 FilledButton.icon(
-                  onPressed: () => _updateActiveResult(CaseResultStatus.pass),
+                  onPressed: _canPass(record)
+                      ? () => _updateActiveResult(record, CaseResultStatus.pass)
+                      : null,
                   icon: const Icon(Icons.check, size: 16),
                   label: const Text('PASS — Printed Correctly'),
                   style: FilledButton.styleFrom(backgroundColor: Colors.green),
                 ),
                 OutlinedButton.icon(
-                  onPressed: () =>
-                      _updateActiveResult(CaseResultStatus.printed),
+                  onPressed: canReview
+                      ? () => _updateActiveResult(record, CaseResultStatus.printed)
+                      : null,
                   icon: const Icon(Icons.print, size: 16),
                   label: const Text('PRINTED (Output Seen)'),
                   style: OutlinedButton.styleFrom(foregroundColor: Colors.teal),
                 ),
                 OutlinedButton.icon(
-                  onPressed: () =>
-                      _updateActiveResult(CaseResultStatus.notSupportedDevice),
+                  onPressed: canReview
+                      ? () => _updateActiveResult(record, CaseResultStatus.notSupportedDevice)
+                      : null,
                   icon: const Icon(Icons.block, size: 16),
                   label: const Text('N/S-DEVICE (No Command Support)'),
                   style: OutlinedButton.styleFrom(
@@ -1097,8 +1354,9 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
                   ),
                 ),
                 OutlinedButton.icon(
-                  onPressed: () =>
-                      _updateActiveResult(CaseResultStatus.partial),
+                  onPressed: canReview
+                      ? () => _updateActiveResult(record, CaseResultStatus.partial)
+                      : null,
                   icon: const Icon(Icons.remove, size: 16),
                   label: const Text('PARTIAL'),
                   style: OutlinedButton.styleFrom(
@@ -1106,7 +1364,9 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
                   ),
                 ),
                 OutlinedButton.icon(
-                  onPressed: () => _updateActiveResult(CaseResultStatus.fail),
+                  onPressed: canReview
+                      ? () => _updateActiveResult(record, CaseResultStatus.fail)
+                      : null,
                   icon: const Icon(Icons.close, size: 16),
                   label: const Text('FAIL (Error / Corrupted)'),
                   style: OutlinedButton.styleFrom(foregroundColor: Colors.red),

@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -417,4 +419,344 @@ void main() {
       expect(find.text('Close'), findsOneWidget);
     });
   });
+  group('Physical bench operation safety', () {
+    testWidgets('custom job is scoped to its protocol and freezes bytes before cut',
+        (tester) async {
+      final transport = _ControlledTransport();
+      addTearDown(transport.dispose);
+      final source = Uint8List.fromList([1, 2, 3, 4]);
+      await _pumpBench(
+        tester,
+        transport,
+        initialProtocol: ValidationProtocol.tsc,
+        customCase: _customCase(() => source, requiresCutter: true),
+      );
+
+      expect(find.text('Portakal Hardware Test Bench — TSC / TSPL2'), findsOneWidget);
+      expect(transport.writeCalls, 0);
+      await tester.ensureVisible(find.text('Print LAB-TEMPLATE'));
+      await tester.tap(find.text('Print LAB-TEMPLATE'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cutter Warning'), findsOneWidget);
+      expect(transport.writeCalls, 0);
+      source[0] = 99;
+      await tester.tap(find.text('Proceed with Cut'));
+      await tester.pumpAndSettle();
+      expect(transport.transmittedBytes.single, [1, 2, 3, 4]);
+      expect(transport.writeTargets.single, _first.id);
+
+      await tester.tap(find.byType(DropdownButton<ValidationProtocol>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ESC/POS').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Print LAB-TEMPLATE'), findsNothing);
+      expect(transport.writeCalls, 1);
+    });
+
+    testWidgets('duplicate sends are ignored; disappearing printer cannot contaminate another session',
+        (tester) async {
+      final transport = _ControlledTransport();
+      addTearDown(transport.dispose);
+      final gate = Completer<void>();
+      transport.writeGate = gate;
+      await _pumpBench(tester, transport);
+
+      final callback = tester.widget<ElevatedButton>(
+        find.widgetWithText(ElevatedButton, 'Print D00'),
+      ).onPressed!;
+      callback();
+      callback();
+      await tester.pump();
+      expect(transport.writeCalls, 1);
+      expect(
+        tester.widget<DropdownButton<ValidationProtocol>>(
+          find.byType(DropdownButton<ValidationProtocol>),
+        ).onChanged,
+        isNull,
+      );
+      expect(
+        tester.widget<ListTile>(
+          find.ancestor(of: find.text(_second.name), matching: find.byType(ListTile)),
+        ).onTap,
+        isNull,
+      );
+
+      transport.emitPrinters([_second]);
+      await tester.pump();
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Active Verification:'), findsNothing);
+      expect(transport.writeTargets.single, _first.id);
+
+      await tester.tap(find.text(_second.name));
+      await tester.pumpAndSettle();
+      final otherSession = await _sessionJson(tester);
+      expect(otherSession['device']['id'], _second.id);
+      final otherD00 = (otherSession['results'] as List).firstWhere((r) => r['case_id'] == 'D00');
+      expect(otherD00['byte_count'], 0);
+      expect(otherD00['transport_attempted'], isFalse);
+
+      transport.emitPrinters([_first, _second]);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(_first.name));
+      await tester.pumpAndSettle();
+      final originalSession = await _sessionJson(tester);
+      final originalD00 = (originalSession['results'] as List).firstWhere((r) => r['case_id'] == 'D00');
+      expect(originalSession['device']['id'], _first.id);
+      expect(originalD00['byte_count'], greaterThan(0));
+      expect(originalD00['transport_success'], isTrue);
+      expect(originalD00['operator_status'], 'SENT');
+      expect(originalD00['level2'], 'N/T');
+    });
+
+    testWidgets('disconnect and reconnect during cutter confirmation sends nothing',
+        (tester) async {
+      final transport = _ControlledTransport();
+      addTearDown(transport.dispose);
+      await _pumpBench(
+        tester,
+        transport,
+        initialProtocol: ValidationProtocol.escpos,
+        customCase: _customCase(() => Uint8List.fromList([1, 2]), requiresCutter: true),
+      );
+      await tester.ensureVisible(find.text('Print LAB-TEMPLATE'));
+      await tester.tap(find.text('Print LAB-TEMPLATE'));
+      await tester.pumpAndSettle();
+      transport.emitPrinters([_first.copyWith(isConnected: false), _second]);
+      await tester.pump();
+      transport.emitPrinters([_first, _second]);
+      await tester.pump();
+      await tester.tap(find.text('Proceed with Cut'));
+      await tester.pumpAndSettle();
+
+      expect(transport.writeCalls, 0);
+      expect(find.text('Printer changed or disconnected. Nothing sent.'), findsOneWidget);
+      expect(
+        tester.widget<ElevatedButton>(
+          find.widgetWithText(ElevatedButton, 'Print LAB-TEMPLATE'),
+        ).onPressed,
+        isNotNull,
+      );
+    });
+
+    testWidgets('generation and transport exceptions release controls; PASS requires matching scan',
+        (tester) async {
+      final transport = _ControlledTransport();
+      addTearDown(transport.dispose);
+      var failGenerator = true;
+      await _pumpBench(
+        tester,
+        transport,
+        initialProtocol: ValidationProtocol.escpos,
+        customCase: _customCase(() {
+          if (failGenerator) throw StateError('synthetic generation failure');
+          return Uint8List.fromList([1, 2, 3]);
+        }, requiresScanner: true),
+      );
+      final print = find.text('Print LAB-TEMPLATE');
+      await tester.ensureVisible(print);
+      await tester.tap(print);
+      await tester.pumpAndSettle();
+      expect(transport.writeCalls, 0);
+      expect(find.textContaining('Nothing sent.'), findsOneWidget);
+
+      failGenerator = false;
+      transport.throwWrite = true;
+      await tester.ensureVisible(print);
+      await tester.tap(print);
+      await tester.pumpAndSettle();
+      expect(transport.writeCalls, 1);
+      final pass = find.widgetWithText(FilledButton, 'PASS — Printed Correctly');
+      expect(tester.widget<FilledButton>(pass).onPressed, isNull);
+
+      transport.throwWrite = false;
+      await tester.ensureVisible(print);
+      await tester.tap(print);
+      await tester.pumpAndSettle();
+      expect(transport.writeCalls, 2);
+      expect(find.text('SENT (Not Physical PASS)'), findsOneWidget);
+      expect(tester.widget<FilledButton>(pass).onPressed, isNull);
+      await tester.ensureVisible(find.byType(TextField));
+      await tester.enterText(find.byType(TextField), 'WRONG');
+      await tester.pump();
+      expect(tester.widget<FilledButton>(pass).onPressed, isNull);
+      await tester.enterText(find.byType(TextField), 'EXPECTED');
+      await tester.pump();
+      expect(tester.widget<FilledButton>(pass).onPressed, isNotNull);
+      await tester.ensureVisible(pass);
+      await tester.tap(pass);
+      await tester.pumpAndSettle();
+      expect(find.text('PASS'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'WRONG');
+      await tester.pump();
+      expect(find.text('PASS'), findsNothing);
+    });
+
+    testWidgets('scan and connect exceptions leave explicit recovery available',
+        (tester) async {
+      final transport = _ControlledTransport(
+        printers: [_first.copyWith(isConnected: false)],
+      );
+      addTearDown(transport.dispose);
+      await _pumpBench(tester, transport);
+
+      transport.throwConnect = true;
+      await tester.tap(find.text('Connect'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Connection Error:'), findsOneWidget);
+      transport.throwConnect = false;
+      await tester.tap(find.text('Connect'));
+      await tester.pumpAndSettle();
+
+      transport.throwScan = true;
+      await tester.tap(find.text('Scan Bluetooth'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Scan Error:'), findsOneWidget);
+      transport.throwScan = false;
+      await tester.tap(find.text('Scan Bluetooth'));
+      await tester.pump();
+      expect(find.text('Stop'), findsOneWidget);
+      transport.throwStop = true;
+      await tester.tap(find.text('Stop'));
+      await tester.pump();
+      expect(find.textContaining('Stop Scan Error:'), findsOneWidget);
+      expect(tester.widget<ElevatedButton>(
+        find.widgetWithText(ElevatedButton, 'Print D00'),
+      ).onPressed, isNull);
+      transport.throwStop = false;
+      await tester.tap(find.text('Stop'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<ElevatedButton>(
+        find.widgetWithText(ElevatedButton, 'Print D00'),
+      ).onPressed, isNotNull);
+    });
+
+    testWidgets('route teardown cancels its listener without disposing borrowed transport',
+        (tester) async {
+      final transport = _ControlledTransport();
+      addTearDown(transport.dispose);
+      final gate = Completer<void>();
+      transport.writeGate = gate;
+      await _pumpBench(tester, transport);
+      await tester.tap(find.text('Print D00'));
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox.shrink());
+      transport.emitPrinters([_second]);
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(transport.disposeCalls, 0);
+      expect(transport.writeCalls, 1);
+      expect(tester.takeException(), isNull);
+      // The same app-owned transport remains available to subsequent routes.
+      await _pumpBench(tester, transport);
+      expect(find.text(_second.name), findsOneWidget);
+    });
+  });
+
+}
+
+const _first = DiscoveredPrinter(
+  id: 'first',
+  name: 'Printer0001-328F',
+  connectionType: DiscoveredConnectionType.ble,
+  isConnected: true,
+);
+const _second = DiscoveredPrinter(
+  id: 'second',
+  name: 'Second printer',
+  connectionType: DiscoveredConnectionType.usb,
+  isConnected: true,
+);
+
+class _ControlledTransport extends MockHardwarePrinterTransport {
+  _ControlledTransport({List<DiscoveredPrinter> printers = const [_first, _second]})
+      : super(initialPrinters: printers);
+
+  Completer<void>? writeGate;
+  bool throwWrite = false;
+  bool throwConnect = false;
+  bool throwScan = false;
+  bool throwStop = false;
+  int writeCalls = 0;
+  int disposeCalls = 0;
+  final List<String> writeTargets = [];
+
+  @override
+  Future<WriteDiagnosticInfo> write(DiscoveredPrinter printer, Uint8List bytes) async {
+    writeCalls++;
+    writeTargets.add(printer.id);
+    if (throwWrite) throw StateError('synthetic write exception');
+    await writeGate?.future;
+    return super.write(printer, bytes);
+  }
+
+  @override
+  Future<bool> connect(DiscoveredPrinter printer) {
+    if (throwConnect) throw StateError('synthetic connect exception');
+    return super.connect(printer);
+  }
+
+  @override
+  Future<void> startScan({bool ble = true, bool usb = true}) {
+    if (throwScan) throw StateError('synthetic scan exception');
+    return super.startScan(ble: ble, usb: usb);
+  }
+
+  @override
+  Future<void> stopScan() {
+    if (throwStop) throw StateError('synthetic stop exception');
+    return super.stopScan();
+  }
+
+  @override
+  void dispose() {
+    disposeCalls++;
+    super.dispose();
+  }
+}
+
+HardwareValidationCase _customCase(
+  Uint8List Function() generator, {
+  bool requiresCutter = false,
+  bool requiresScanner = false,
+}) => HardwareValidationCase(
+      id: 'LAB-TEMPLATE',
+      title: 'Approved template',
+      description: 'Synthetic template fixture',
+      generator: generator,
+      requiresCutter: requiresCutter,
+      requiresScanner: requiresScanner,
+      expectedPayload: requiresScanner ? 'EXPECTED' : null,
+    );
+
+Future<void> _pumpBench(
+  WidgetTester tester,
+  HardwarePrinterTransport transport, {
+  ValidationProtocol? initialProtocol,
+  HardwareValidationCase? customCase,
+}) async {
+  tester.view.physicalSize = const Size(1280, 2400);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  await tester.pumpWidget(
+    MaterialApp(
+      home: HardwareValidationPage(
+        transport: transport,
+        initialProtocol: initialProtocol,
+        customCase: customCase,
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<Map<String, dynamic>> _sessionJson(WidgetTester tester) async {
+  await tester.tap(find.byIcon(Icons.share));
+  await tester.pumpAndSettle();
+  final text = tester.widget<SelectableText>(find.byType(SelectableText)).data!;
+  await tester.tap(find.text('Close'));
+  await tester.pumpAndSettle();
+  return jsonDecode(text) as Map<String, dynamic>;
 }
