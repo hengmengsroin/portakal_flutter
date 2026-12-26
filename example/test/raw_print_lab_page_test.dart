@@ -5,6 +5,7 @@ import 'package:example/src/pages/raw_print_lab_page.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:portakal_core/portakal_core.dart' hide Column;
 
 Future<void> _largeViewport(WidgetTester tester) async {
   await tester.binding.setSurfaceSize(const Size(900, 1900));
@@ -12,6 +13,39 @@ Future<void> _largeViewport(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('custom profile drives exact geometry through the actual lab',
+      (tester) async {
+    await _largeViewport(tester);
+    const profile = PrinterProfile(
+      name: 'Calibrated test head',
+      vendor: 'Virtual',
+      language: 'tsc',
+      paperWidth: 80,
+      dotsPerLine: 640,
+      dpi: 203,
+      dotsPerMm: 8,
+      tsplBitmapInverted: true,
+      chunkSize: 128,
+      features: PrinterFeatures(),
+    );
+    final bytes = Uint8List.fromList([
+      ...'SIZE 80 mm,140 mm\nBITMAP 0,0,1,1,0,'.codeUnits,
+      0x7f,
+      ...'\nPRINT 1\n'.codeUnits,
+    ]);
+    await tester.pumpWidget(MaterialApp(home: RawPrintLabPage(
+      initialBytes: bytes,
+      initialProtocol: ExampleProtocol.tsc,
+      initialProfile: profile,
+    )));
+    expect(find.text('640 × 1120 dots, 203 DPI'), findsOneWidget);
+    expect(find.text('Calibrated test head'), findsOneWidget);
+    await tester.tap(find.text('Layout and barcode diagnostics'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('embedded barcodes cannot be assessed'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('loaded template simulates without a physical transport', (
     tester,
   ) async {
