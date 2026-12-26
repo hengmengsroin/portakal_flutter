@@ -1,6 +1,6 @@
-# 🍊 Portakal Example Gallery & Hardware Validation Bench
+# 🍊 Portakal Print Lab
 
-Interactive Flutter developer utility featuring a **20-use-case practical gallery** and a **hardware validation test bench** for testing physical printers across all 9 Portakal protocols.
+Interactive Flutter developer utility featuring a **20-use-case gallery**, **virtual byte-stream lab** and separate **physical printer validation bench**. The gallery opens in virtual-first mode (no hardware discovery or print).
 
 ---
 
@@ -11,6 +11,9 @@ Launch the application on your preferred desktop, mobile, or web target:
 ```bash
 # macOS Desktop
 flutter run -d macos
+
+# Browser: virtual-only mode; direct printer transport is disabled
+flutter run -d chrome
 
 # Windows Desktop
 flutter run -d windows
@@ -69,13 +72,26 @@ Each example screen offers:
 - **Protocol Compiler & Code Generator**: Switch between all 9 printer languages (`TSC`, `ESC/POS`, `ZPL`, `EPL`, `CPCL`, `DPL`, `IPL`, `SBPL`, `Star PRNT`).
 - **Honest Unsupported Feature UX**: Reports protocol limitations (e.g. geometric boxes on ESC/POS stream printers) using `UnsupportedFeaturePolicy.throwError`.
 - **Raw Byte Inspector**: Displays exact byte counts, formatted hex dumps (`0000: 1B 40 ...`), ASCII diagnostic interpretation, and clipboard copy.
-- **Hardware Printing**: Transmits compiled byte payloads over Bluetooth/USB via decoupled `HardwarePrinterTransport`.
+- **Virtual testing**: Open the exact compiled bytes in the Virtual Print Lab. No hardware is contacted.
+- **Physical testing**: Open the approved template in the hardware bench; explicitly discover/connect, then print its custom case. The bytes are snapshotted and hash-checked. Transport acceptance is not a physical PASS.
 
 ---
 
-## 4. Hardware Validation Bench
+## 4. Virtual Print Lab (no printer needed)
 
-Tap the **Flask icon** in the Gallery AppBar to open the dedicated **Hardware Validation Bench** for Level 2 & Level 3 physical printer testing.
+Use the lab icon in the gallery header or **Test in Virtual Print Lab** from any compilable template.
+
+1. Paste hexadecimal byte pairs, import a local binary printer file, or start with the exact compiled template.
+2. Inspect byte count, SHA-256 and the bounded hex preview. Select a known protocol and receipt width fallback.
+3. Review raw-byte reconstruction fidelity and diagnostics. TSC/TSPL, CPCL and ESC/POS are supported in the current byte preview subset; unsupported protocols or graphics are reported honestly. The declared parser DPI is shown, not overridden.
+4. Simulate normal, rejected-before-write and lost-acknowledgement outcomes using Core's actual `writePrintJob` with an in-memory transport. No printer discovery, Bluetooth, USB, network requests or physical output. A lost acknowledgement does not trigger a replay.
+5. Export exact binary bytes or simulated SVG (desktop/web); Copy Hex remains available on mobile. Input is limited to 2 MiB and visual reconstruction is skipped above 256 KiB to keep testing bounded. Unsupported reconstruction does not prevent byte inspection or virtual transmission.
+
+Importing arbitrary bytes never creates a physical send action. Use the original compiled-template physical flow for deliberate hardware verification.
+
+## 5. Hardware Validation Bench
+
+Tap the **Hardware Validation Bench** icon in the gallery, or **Open Physical Printer Bench** on a template. Connect an appropriate printer, stop discovery, choose a case and explicitly press Print. A template launched from the gallery appears as an additional case only for its selected protocol; no bytes are sent on navigation. The bench isolates evidence per printer/protocol and prevents overlapping transmissions. If a transfer fails, inspect physical output before choosing to print again. Physical transport is unavailable on web.
 
 ```
 1. Select Protocol (ESC/POS, TSC, ZPL, EPL, CPCL, DPL, IPL, SBPL, Star PRNT)

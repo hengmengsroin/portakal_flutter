@@ -1,9 +1,12 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
 import '../examples/example_case.dart';
 import '../examples/example_catalog.dart';
 import '../transport/hardware_printer_transport.dart';
 import 'example_detail_page.dart';
 import 'hardware_validation_page.dart';
+import 'raw_print_lab_page.dart';
 
 /// Main Gallery Home Page displaying all Portakal use cases organized by category.
 class ExampleGalleryPage extends StatefulWidget {
@@ -19,10 +22,16 @@ class _ExampleGalleryPageState extends State<ExampleGalleryPage> {
   ExampleCategory? _selectedCategory;
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
+  HardwarePrinterTransport? _ownedTransport;
+
+  HardwarePrinterTransport _hardwareTransport() =>
+      widget.transport ??
+      (_ownedTransport ??= FlutterThermalPrinterTransport());
 
   @override
   void dispose() {
     _searchController.dispose();
+    _ownedTransport?.dispose();
     super.dispose();
   }
 
@@ -35,26 +44,9 @@ class _ExampleGalleryPageState extends State<ExampleGalleryPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Portakal Example Gallery'),
+        title: const Text('Portakal Print Lab'),
         backgroundColor: Colors.deepOrange.shade700,
         foregroundColor: Colors.white,
-        actions: [
-          IconButton(
-            key: const Key('open_hardware_bench_button'),
-            icon: const Icon(Icons.science_outlined),
-            tooltip: 'Hardware Validation Bench',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => HardwareValidationPage(
-                    transport: widget.transport ?? FlutterThermalPrinterTransport(),
-                  ),
-                ),
-              );
-            },
-          ),
-        ],
       ),
       body: Column(
         children: [
@@ -64,11 +56,66 @@ class _ExampleGalleryPageState extends State<ExampleGalleryPage> {
             color: Colors.grey.shade50,
             child: Column(
               children: [
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Choose a template or open the Virtual Print Lab. Physical printing is separate.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton.icon(
+                      key: const Key('open_virtual_lab_button'),
+                      icon: const Icon(Icons.biotech_outlined),
+                      label: const Text('Virtual Lab'),
+                      onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const RawPrintLabPage(),
+                        ),
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      key: const Key('open_hardware_bench_button'),
+                      icon: const Icon(Icons.science_outlined),
+                      label: const Text('Physical Bench'),
+                      onPressed: kIsWeb && widget.transport == null
+                          ? null
+                          : () {
+                              try {
+                                final transport = _hardwareTransport();
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => HardwareValidationPage(
+                                      transport: transport,
+                                    ),
+                                  ),
+                                );
+                              } catch (error) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Physical transport unavailable: $error',
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
                 TextField(
                   key: const Key('gallery_search_field'),
                   controller: _searchController,
                   decoration: InputDecoration(
-                    hintText: 'Search ${ExampleCatalog.allCases.length} practical use cases...',
+                    hintText:
+                        'Search ${ExampleCatalog.allCases.length} practical use cases...',
                     prefixIcon: const Icon(Icons.search),
                     suffixIcon: _searchQuery.isNotEmpty
                         ? IconButton(
@@ -83,7 +130,10 @@ class _ExampleGalleryPageState extends State<ExampleGalleryPage> {
                         : null,
                     filled: true,
                     fillColor: Colors.white,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 16),
+                    contentPadding: const EdgeInsets.symmetric(
+                      vertical: 0,
+                      horizontal: 16,
+                    ),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                       borderSide: BorderSide(color: Colors.grey.shade300),
@@ -143,11 +193,18 @@ class _ExampleGalleryPageState extends State<ExampleGalleryPage> {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.search_off, size: 48, color: Colors.grey.shade400),
+                        Icon(
+                          Icons.search_off,
+                          size: 48,
+                          color: Colors.grey.shade400,
+                        ),
                         const SizedBox(height: 12),
                         Text(
                           'No examples match your filter.',
-                          style: TextStyle(color: Colors.grey.shade600, fontSize: 16),
+                          style: TextStyle(
+                            color: Colors.grey.shade600,
+                            fontSize: 16,
+                          ),
                         ),
                       ],
                     ),
@@ -174,6 +231,7 @@ class _ExampleGalleryPageState extends State<ExampleGalleryPage> {
                                 builder: (_) => ExampleDetailPage(
                                   exampleCase: item,
                                   transport: widget.transport,
+                                  transportFactory: _hardwareTransport,
                                 ),
                               ),
                             );
@@ -184,7 +242,8 @@ class _ExampleGalleryPageState extends State<ExampleGalleryPage> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
                                   children: [
                                     Expanded(
                                       child: Text(
@@ -195,31 +254,49 @@ class _ExampleGalleryPageState extends State<ExampleGalleryPage> {
                                         ),
                                       ),
                                     ),
-                                    const Icon(Icons.arrow_forward_ios, size: 14, color: Colors.grey),
+                                    const Icon(
+                                      Icons.arrow_forward_ios,
+                                      size: 14,
+                                      color: Colors.grey,
+                                    ),
                                   ],
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
                                   item.description,
-                                  style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: Colors.grey.shade700,
+                                  ),
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 const SizedBox(height: 10),
-                                Row(
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
                                     Chip(
                                       label: Text(
                                         item.category.label,
-                                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                        ),
                                       ),
                                       visualDensity: VisualDensity.compact,
-                                      backgroundColor: Colors.deepOrange.shade50,
-                                      side: BorderSide(color: Colors.deepOrange.shade200),
+                                      backgroundColor:
+                                          Colors.deepOrange.shade50,
+                                      side: BorderSide(
+                                        color: Colors.deepOrange.shade200,
+                                      ),
                                     ),
-                                    const SizedBox(width: 8),
                                     Chip(
-                                      avatar: const Icon(Icons.aspect_ratio, size: 12),
+                                      avatar: const Icon(
+                                        Icons.aspect_ratio,
+                                        size: 12,
+                                      ),
                                       label: Text(
                                         item.recommendedMedia,
                                         style: const TextStyle(fontSize: 11),
@@ -227,10 +304,13 @@ class _ExampleGalleryPageState extends State<ExampleGalleryPage> {
                                       visualDensity: VisualDensity.compact,
                                       backgroundColor: Colors.grey.shade100,
                                     ),
-                                    const Spacer(),
                                     Text(
-                                      '${item.testedProtocols.length} protocols tested',
-                                      style: TextStyle(fontSize: 11, color: Colors.green.shade800, fontWeight: FontWeight.bold),
+                                      '${item.testedProtocols.length} protocols compiled',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: Colors.green.shade800,
+                                        fontWeight: FontWeight.bold,
+                                      ),
                                     ),
                                   ],
                                 ),
