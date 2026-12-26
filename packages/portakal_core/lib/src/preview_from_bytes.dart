@@ -360,10 +360,30 @@ PreviewFromBytesResult _previewEscpos(
     ),
   );
 
+  // Continuous receipts may be thousands of dots tall. Keep the legacy
+  // minimum canvas but never crop recognized raster bands to 400 dots.
+  var canvasWidth = width;
+  var canvasHeight = 400;
+  for (final image in parsed.elements.whereType<ImageElement>()) {
+    final right = (image.options.x ?? 0) +
+        (image.options.width ?? image.bitmap.width);
+    final bottom = (image.options.y ?? 0) +
+        (image.options.height ?? image.bitmap.height);
+    if (right > canvasWidth) canvasWidth = right;
+    if (bottom > canvasHeight) canvasHeight = bottom;
+  }
+  if (canvasWidth > width) {
+    diagnostics.add(PreviewDiagnostic(
+      code: 'limitation',
+      message: 'Raster is wider than the nominal receipt canvas; all encoded '
+          'dots are visible in this simulation, but hardware may clip.',
+    ));
+  }
+
   final job = _resolvedFromParsed(
     elements: parsed.elements,
-    widthDots: width,
-    heightDots: 0,
+    widthDots: canvasWidth,
+    heightDots: canvasHeight,
     dpi: dpi,
   );
   final scene = PreviewScene.fromResolved(job, languageName: 'ESC/POS');

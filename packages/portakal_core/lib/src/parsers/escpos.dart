@@ -220,6 +220,11 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
             final mode = data[i + 3];
             final bytesPerRow = data[i + 4] | (data[i + 5] << 8);
             final rows = data[i + 6] | (data[i + 7] << 8);
+            if (bytesPerRow == 0 || rows == 0) {
+              warnings.add('unrecoverable: GS v 0 raster dimensions must be positive.');
+              unrecoverable = true;
+              break parseLoop;
+            }
             final payload = bytesPerRow * rows;
             commands.add(
               ESCPOSCommand(
@@ -258,8 +263,10 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
                 ),
               ),
             );
-            receiptY += rows + 8;
-            if (mode != 0) {
+            // GS v 0 advances by the raster height, independent of line
+            // spacing. Adjacent normal-size bands must not gain blank rows.
+            receiptY += rows;
+            if (mode != 0 && mode != 48) {
               warnings.add(
                 'GS v 0 mode $mode compositing approximated as normal (0) in preview.',
               );

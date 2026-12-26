@@ -6,7 +6,7 @@
 ## PACKAGE: portakal_core
 Entrypoint: packages/portakal_core/lib/portakal_core.dart
 
-Total Public Declarations: 1580
+Total Public Declarations: 1588
 
     constructor CPCLParseResult({required this.elements, this.widthDots = 0, this.heightDots = 0, this.dpi = 200, this.warnings = const [], this.scannedText = '', this.unrecoverableFramingError = false}) (in /packages/portakal_core/lib/src/parsers/cpcl.dart)
     constructor CpclPrinter({CpclEncoding encoding = const CpclEncoding.legacy()}) (in /packages/portakal_core/lib/src/native/cpcl_printer.dart)
@@ -23,6 +23,7 @@ Total Public Declarations: 1580
     constructor IPLParseResult({required this.commands, required this.elements, this.widthDots = 0, this.heightDots = 0}) (in /packages/portakal_core/lib/src/parsers/ipl.dart)
     constructor IplPrinter({IplEncoding encoding = const IplEncoding.legacy()}) (in /packages/portakal_core/lib/src/native/ipl_printer.dart)
     constructor LabelBuilder(this._config) (in /packages/portakal_core/lib/src/builder.dart)
+    constructor PrintOutcomeUnknownError({required this.bytesAcceptedByTransport, required this.totalBytes, required this.cause}) (in /packages/portakal_core/lib/src/errors.dart)
     constructor RawElement({required Object content}) (in /packages/portakal_core/lib/src/types.dart)
     constructor RawElement.ascii(String text) (in /packages/portakal_core/lib/src/types.dart)
     constructor RawElement.bytes(Uint8List rawBytes) (in /packages/portakal_core/lib/src/types.dart)
@@ -533,6 +534,7 @@ Total Public Declarations: 1580
     field final Map<int, int> CodePage.charMap (in /packages/portakal_core/lib/src/encoding.dart)
     field final MonochromeBitmap ImageElement.bitmap (in /packages/portakal_core/lib/src/types.dart)
     field final Object ConvertResult.output (in /packages/portakal_core/lib/src/convert.dart)
+    field final Object PrintOutcomeUnknownError.cause (in /packages/portakal_core/lib/src/errors.dart)
     field final PreviewByteProtocol? PreviewFromBytesResult.protocol (in /packages/portakal_core/lib/src/preview_from_bytes.dart)
     field final PreviewColor PreviewCircleItem.color (in /packages/portakal_core/lib/src/preview_scene.dart)
     field final PreviewColor PreviewLineItem.color (in /packages/portakal_core/lib/src/preview_scene.dart)
@@ -794,6 +796,8 @@ Total Public Declarations: 1580
     field final int PreviewTextItem.rotation (in /packages/portakal_core/lib/src/preview_scene.dart)
     field final int PreviewTextItem.xScale (in /packages/portakal_core/lib/src/preview_scene.dart)
     field final int PreviewTextItem.yScale (in /packages/portakal_core/lib/src/preview_scene.dart)
+    field final int PrintOutcomeUnknownError.bytesAcceptedByTransport (in /packages/portakal_core/lib/src/errors.dart)
+    field final int PrintOutcomeUnknownError.totalBytes (in /packages/portakal_core/lib/src/errors.dart)
     field final int PrinterFeatures.maxSpeed (in /packages/portakal_core/lib/src/profiles.dart)
     field final int PrinterProfile.dotsPerLine (in /packages/portakal_core/lib/src/profiles.dart)
     field final int PrinterProfile.dpi (in /packages/portakal_core/lib/src/profiles.dart)
@@ -1032,6 +1036,7 @@ Total Public Declarations: 1580
     method Map<String, dynamic> TSPLCommand.toMap() (in /packages/portakal_core/lib/src/parsers/tsc.dart)
     method Object get RawElement.content (in /packages/portakal_core/lib/src/types.dart)
     method ResolvedLabel LabelBuilder.resolve() (in /packages/portakal_core/lib/src/builder.dart)
+    method ResolvedLabel ResolvedLabel.snapshot() (in /packages/portakal_core/lib/src/types.dart)
     method SBPLParseResult SbplLang.parse(String code) (in /packages/portakal_core/lib/src/lang/sbpl.dart)
     method SbplPrinter SbplPrinter.barcode({required int x, required int y, required String content, int height = 40, int narrow = 2, SbplBarcodeType type = SbplBarcodeType.code128}) (in /packages/portakal_core/lib/src/native/sbpl_printer.dart)
     method SbplPrinter SbplPrinter.box({required int x, required int y, required int width, required int height, int thickness = 1}) (in /packages/portakal_core/lib/src/native/sbpl_printer.dart)
@@ -1078,6 +1083,7 @@ Total Public Declarations: 1580
     method String IplLang.preview(LabelBuilder builder) (in /packages/portakal_core/lib/src/lang/ipl.dart)
     method String PortakalError.toString() (in /packages/portakal_core/lib/src/errors.dart)
     method String PreviewDiagnostic.toString() (in /packages/portakal_core/lib/src/preview_from_bytes.dart)
+    method String PrintOutcomeUnknownError.toString() (in /packages/portakal_core/lib/src/errors.dart)
     method String PrinterLanguage.toString() (in /packages/portakal_core/lib/src/types.dart)
     method String SbplLang.preview(LabelBuilder builder) (in /packages/portakal_core/lib/src/lang/sbpl.dart)
     method String StarprntLang.preview(LabelBuilder builder) (in /packages/portakal_core/lib/src/lang/starprnt.dart)
@@ -1400,6 +1406,7 @@ Total Public Declarations: 1580
   class PreviewRectItem extends PreviewItem (in /packages/portakal_core/lib/src/preview_scene.dart)
   class PreviewScene (in /packages/portakal_core/lib/src/preview_scene.dart)
   class PreviewTextItem extends PreviewItem (in /packages/portakal_core/lib/src/preview_scene.dart)
+  class PrintOutcomeUnknownError extends PortakalError (in /packages/portakal_core/lib/src/errors.dart)
   class PrinterFeatures (in /packages/portakal_core/lib/src/profiles.dart)
   class PrinterProfile (in /packages/portakal_core/lib/src/profiles.dart)
   class QRCodeElement extends LabelElement (in /packages/portakal_core/lib/src/types.dart)
@@ -1509,6 +1516,7 @@ Total Public Declarations: 1580
   function EPLParseResult parseEPL(String code) (in /packages/portakal_core/lib/src/parsers/epl.dart)
   function ESCPOSParseResult parseESCPOS(Uint8List data) (in /packages/portakal_core/lib/src/parsers/escpos.dart)
   function Future<void> chunkedWrite(PrinterTransport transport, Uint8List data, [ChunkOptions? options]) (in /packages/portakal_core/lib/src/transport.dart)
+  function Future<void> writePrintJob(PrinterTransport transport, Uint8List data, {RetryOptions connectionRetry = const RetryOptions(), ChunkOptions? chunks}) (in /packages/portakal_core/lib/src/transport.dart)
   function Future<void> writeWithRetry(PrinterTransport transport, Uint8List data, [RetryOptions? options]) (in /packages/portakal_core/lib/src/transport.dart)
   function IPLParseResult parseIPL(String code) (in /packages/portakal_core/lib/src/parsers/ipl.dart)
   function LabelBuilder label(LabelConfig config) (in /packages/portakal_core/lib/src/builder.dart)
@@ -1594,7 +1602,7 @@ Total Public Declarations: 1580
 ## PACKAGE: portakal_flutter
 Entrypoint: packages/portakal_flutter/lib/portakal_flutter.dart
 
-Total Public Declarations: 1590
+Total Public Declarations: 1598
 
     constructor CPCLParseResult({required this.elements, this.widthDots = 0, this.heightDots = 0, this.dpi = 200, this.warnings = const [], this.scannedText = '', this.unrecoverableFramingError = false}) (in /packages/portakal_core/lib/src/parsers/cpcl.dart)
     constructor CpclPrinter({CpclEncoding encoding = const CpclEncoding.legacy()}) (in /packages/portakal_core/lib/src/native/cpcl_printer.dart)
@@ -1613,6 +1621,7 @@ Total Public Declarations: 1590
     constructor LabelBuilder(this._config) (in /packages/portakal_core/lib/src/builder.dart)
     constructor LabelPreview({super.key, required LabelBuilder label, this.backgroundColor = const Color(0xFFF5F5F4), this.canvasColor = Colors.white, this.borderColor = const Color(0xFFE5E5E5), this.showMeta = true, this.fit = BoxFit.contain}) (in /packages/portakal_flutter/lib/src/widgets/label_preview.dart)
     constructor LabelPreview.resolved({super.key, required ResolvedLabel job, this.backgroundColor = const Color(0xFFF5F5F4), this.canvasColor = Colors.white, this.borderColor = const Color(0xFFE5E5E5), this.showMeta = true, this.fit = BoxFit.contain}) (in /packages/portakal_flutter/lib/src/widgets/label_preview.dart)
+    constructor PrintOutcomeUnknownError({required this.bytesAcceptedByTransport, required this.totalBytes, required this.cause}) (in /packages/portakal_core/lib/src/errors.dart)
     constructor RawElement({required Object content}) (in /packages/portakal_core/lib/src/types.dart)
     constructor RawElement.ascii(String text) (in /packages/portakal_core/lib/src/types.dart)
     constructor RawElement.bytes(Uint8List rawBytes) (in /packages/portakal_core/lib/src/types.dart)
@@ -2128,6 +2137,7 @@ Total Public Declarations: 1590
     field final Map<int, int> CodePage.charMap (in /packages/portakal_core/lib/src/encoding.dart)
     field final MonochromeBitmap ImageElement.bitmap (in /packages/portakal_core/lib/src/types.dart)
     field final Object ConvertResult.output (in /packages/portakal_core/lib/src/convert.dart)
+    field final Object PrintOutcomeUnknownError.cause (in /packages/portakal_core/lib/src/errors.dart)
     field final PreviewByteProtocol? PreviewFromBytesResult.protocol (in /packages/portakal_core/lib/src/preview_from_bytes.dart)
     field final PreviewColor PreviewCircleItem.color (in /packages/portakal_core/lib/src/preview_scene.dart)
     field final PreviewColor PreviewLineItem.color (in /packages/portakal_core/lib/src/preview_scene.dart)
@@ -2391,6 +2401,8 @@ Total Public Declarations: 1590
     field final int PreviewTextItem.rotation (in /packages/portakal_core/lib/src/preview_scene.dart)
     field final int PreviewTextItem.xScale (in /packages/portakal_core/lib/src/preview_scene.dart)
     field final int PreviewTextItem.yScale (in /packages/portakal_core/lib/src/preview_scene.dart)
+    field final int PrintOutcomeUnknownError.bytesAcceptedByTransport (in /packages/portakal_core/lib/src/errors.dart)
+    field final int PrintOutcomeUnknownError.totalBytes (in /packages/portakal_core/lib/src/errors.dart)
     field final int PrinterFeatures.maxSpeed (in /packages/portakal_core/lib/src/profiles.dart)
     field final int PrinterProfile.dotsPerLine (in /packages/portakal_core/lib/src/profiles.dart)
     field final int PrinterProfile.dpi (in /packages/portakal_core/lib/src/profiles.dart)
@@ -2629,6 +2641,7 @@ Total Public Declarations: 1590
     method Map<String, dynamic> TSPLCommand.toMap() (in /packages/portakal_core/lib/src/parsers/tsc.dart)
     method Object get RawElement.content (in /packages/portakal_core/lib/src/types.dart)
     method ResolvedLabel LabelBuilder.resolve() (in /packages/portakal_core/lib/src/builder.dart)
+    method ResolvedLabel ResolvedLabel.snapshot() (in /packages/portakal_core/lib/src/types.dart)
     method SBPLParseResult SbplLang.parse(String code) (in /packages/portakal_core/lib/src/lang/sbpl.dart)
     method SbplPrinter SbplPrinter.barcode({required int x, required int y, required String content, int height = 40, int narrow = 2, SbplBarcodeType type = SbplBarcodeType.code128}) (in /packages/portakal_core/lib/src/native/sbpl_printer.dart)
     method SbplPrinter SbplPrinter.box({required int x, required int y, required int width, required int height, int thickness = 1}) (in /packages/portakal_core/lib/src/native/sbpl_printer.dart)
@@ -2675,6 +2688,7 @@ Total Public Declarations: 1590
     method String IplLang.preview(LabelBuilder builder) (in /packages/portakal_core/lib/src/lang/ipl.dart)
     method String PortakalError.toString() (in /packages/portakal_core/lib/src/errors.dart)
     method String PreviewDiagnostic.toString() (in /packages/portakal_core/lib/src/preview_from_bytes.dart)
+    method String PrintOutcomeUnknownError.toString() (in /packages/portakal_core/lib/src/errors.dart)
     method String PrinterLanguage.toString() (in /packages/portakal_core/lib/src/types.dart)
     method String SbplLang.preview(LabelBuilder builder) (in /packages/portakal_core/lib/src/lang/sbpl.dart)
     method String StarprntLang.preview(LabelBuilder builder) (in /packages/portakal_core/lib/src/lang/starprnt.dart)
@@ -2998,6 +3012,7 @@ Total Public Declarations: 1590
   class PreviewRectItem extends PreviewItem (in /packages/portakal_core/lib/src/preview_scene.dart)
   class PreviewScene (in /packages/portakal_core/lib/src/preview_scene.dart)
   class PreviewTextItem extends PreviewItem (in /packages/portakal_core/lib/src/preview_scene.dart)
+  class PrintOutcomeUnknownError extends PortakalError (in /packages/portakal_core/lib/src/errors.dart)
   class PrinterFeatures (in /packages/portakal_core/lib/src/profiles.dart)
   class PrinterProfile (in /packages/portakal_core/lib/src/profiles.dart)
   class QRCodeElement extends LabelElement (in /packages/portakal_core/lib/src/types.dart)
@@ -3107,6 +3122,7 @@ Total Public Declarations: 1590
   function EPLParseResult parseEPL(String code) (in /packages/portakal_core/lib/src/parsers/epl.dart)
   function ESCPOSParseResult parseESCPOS(Uint8List data) (in /packages/portakal_core/lib/src/parsers/escpos.dart)
   function Future<void> chunkedWrite(PrinterTransport transport, Uint8List data, [ChunkOptions? options]) (in /packages/portakal_core/lib/src/transport.dart)
+  function Future<void> writePrintJob(PrinterTransport transport, Uint8List data, {RetryOptions connectionRetry = const RetryOptions(), ChunkOptions? chunks}) (in /packages/portakal_core/lib/src/transport.dart)
   function Future<void> writeWithRetry(PrinterTransport transport, Uint8List data, [RetryOptions? options]) (in /packages/portakal_core/lib/src/transport.dart)
   function IPLParseResult parseIPL(String code) (in /packages/portakal_core/lib/src/parsers/ipl.dart)
   function LabelBuilder label(LabelConfig config) (in /packages/portakal_core/lib/src/builder.dart)

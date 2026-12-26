@@ -497,6 +497,10 @@ class RawElement extends LabelElement {
   /// Creates a raw element from binary bytes, defensively copying the data.
   RawElement.bytes(Uint8List rawBytes) : bytes = Uint8List.fromList(rawBytes);
 
+  /// Immutable bytes used only in a resolved snapshot.
+  RawElement._snapshot(Uint8List rawBytes)
+      : bytes = Uint8List.fromList(rawBytes).asUnmodifiableView();
+
   /// Creates a raw element from a byte list, defensively copying the data.
   RawElement.fromList(List<int> rawList) : bytes = Uint8List.fromList(rawList);
 
@@ -664,6 +668,59 @@ class ResolvedLabel {
     required this.unit,
     required this.elements,
   });
+
+  /// Copy the complete job into a read-only snapshot.
+  ///
+  /// The legacy const constructor is retained for source compatibility;
+  /// manually constructed jobs should call this method before previewing
+  /// or compiling if their original collections may be mutated.
+  ResolvedLabel snapshot() {
+    return ResolvedLabel(
+      widthDots: widthDots,
+      heightDots: heightDots,
+      dpi: dpi,
+      speed: speed,
+      density: density,
+      direction: direction,
+      copies: copies,
+      gap: gap,
+      gapOffset: gapOffset,
+      unit: unit,
+      elements: List<LabelElement>.unmodifiable(elements.map(_snapshotElement)),
+    );
+  }
+
+  static LabelElement _snapshotElement(LabelElement element) {
+    switch (element) {
+      case ImageElement():
+        final bitmap = element.bitmap;
+        return ImageElement(
+          bitmap: MonochromeBitmap(
+            data: Uint8List.fromList(bitmap.data).asUnmodifiableView(),
+            width: bitmap.width,
+            height: bitmap.height,
+            bytesPerRow: bitmap.bytesPerRow,
+          ),
+          options: element.options,
+        );
+      case RawElement():
+        return RawElement._snapshot(element.bytes);
+      // The remaining sealed element types contain immutable values and
+      // RowElement already snapshots its immutable cells.
+      case TextElement() ||
+          BarcodeElement() ||
+          QRCodeElement() ||
+          BoxElement() ||
+          LineElement() ||
+          CircleElement() ||
+          EllipseElement() ||
+          ReverseElement() ||
+          EraseElement() ||
+          RowElement() ||
+          DividerElement():
+        return element;
+    }
+  }
 }
 
 /// Options for imageToMonochrome.
