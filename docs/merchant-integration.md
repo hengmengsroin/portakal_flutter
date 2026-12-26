@@ -60,3 +60,26 @@ reconstruction must not be presented as the exact physical result.
 
 No new paid infrastructure, hardware access, package publication, main
 merge or merchant deployment is part of this change.
+
+## Follow-up: horizontal CPCL and ZPL raster reconstruction (draft)
+
+The new decoder covers Thnam's exact command forms on the baseline above:
+CPCL horizontal EG/CG at declared dot positions and ZPL ^XA, ^PW, ^LL,
+^LH0,0, ^FO, ^GFA (hex or comma row padding), ^FS and optional ^PQ1 before
+^XZ. See [CPCL graphics framing](https://cpws.zebra.com/cpws/docs/comtec/cgcommand.pdf),
+[ZPL graphic field](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-gf.html)
+and [ZPL row padding](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-adv-techn-advanced-techniques/c-zpl-adv-techn-reducing-download-time-graphic-images.html).
+
+This is not general printer emulation: the ZPL subset rejects unsupported
+state, binary/incompatible compression, malformed fields, multiple labels
+and out-of-canvas images. CPCL vertical graphics and multiline EG remain
+unsupported; each graphic stream has a bounded 512 KiB decoded raster
+budget. The ZPL DPI is assumed (203); geometry is expressed in dots.
+Existing compiler output and physical send code are unchanged. New tests
+compare reconstructed black pixels with synthetic 640×1120 raster jobs,
+including cropped bands, embedded CR/LF, row padding, invalid lengths,
+invalid encodings and immutable input bytes.
+
+Acceptance pending: run Core unit tests and analyzer/API snapshot generator,
+Flutter example tests, exact Thnam byte replay for all four label types,
+and physical printer checks. Source review alone is not verification.

@@ -28,7 +28,12 @@ class CPCLParseResult {
 }
 
 /// Parse CPCL code.
-CPCLParseResult parseCPCL(String code) {
+CPCLParseResult parseCPCL(String code) => _parseCPCL(code);
+
+CPCLParseResult _parseCPCL(
+  String code, {
+  Map<int, ImageElement> graphics = const {},
+}) {
   final lines = code.split(RegExp(r'\r?\n'));
   final elements = <LabelElement>[];
   int widthDots = 0;
@@ -36,6 +41,11 @@ CPCLParseResult parseCPCL(String code) {
   int dpi = 200;
 
   for (int i = 0; i < lines.length; i++) {
+    final graphic = graphics[i];
+    if (graphic != null) {
+      elements.add(graphic);
+      continue;
+    }
     final line = lines[i].trim();
     if (line.isEmpty) continue;
 
@@ -50,7 +60,8 @@ CPCLParseResult parseCPCL(String code) {
     }
 
     if (line.startsWith('PAGE-WIDTH')) {
-      widthDots = int.tryParse(line.split(RegExp(r'\s+'))[1]) ?? 0;
+      final parts = line.split(RegExp(r'\s+'));
+      widthDots = parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0;
       continue;
     }
 
@@ -59,8 +70,9 @@ CPCLParseResult parseCPCL(String code) {
       r'^(TEXT(?:90|180|270)?)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)$',
     ).firstMatch(line);
     if (textMatch != null) {
-      final nextLine = (i + 1 < lines.length) ? lines[i + 1].trim() : '';
-      i++; // consume next line
+      final hasNextText = i + 1 < lines.length && !graphics.containsKey(i + 1);
+      final nextLine = hasNextText ? lines[i + 1].trim() : '';
+      if (hasNextText) i++; // consume next line
       elements.add(
         TextElement(
           content: nextLine,
@@ -126,8 +138,10 @@ CPCLParseResult parseCPCL(String code) {
 
 /// Parse CPCL from a canonical [Uint8List] using Latin-1 line decoding.
 ///
-/// Binary `CG` / `VGRAPHIC` graphics stop parsing (unsupported until PREVIEW-05).
-/// `EG` expanded graphics remain ASCII hex on one line.
+/// Horizontal EG and CG use identical MSB-first image data. CG consumes
+/// exactly the declared byte count, including any embedded CR/LF or spaces.
+/// EG is supported in the single-line form emitted by our label compiler.
+/// Other binary graphic commands fail closed.
 CPCLParseResult parseCPCLFromBytes(Uint8List data) {
   if (data.isEmpty) {
     return CPCLParseResult(elements: []);
@@ -135,6 +149,9 @@ CPCLParseResult parseCPCLFromBytes(Uint8List data) {
 
   final warnings = <String>[];
   final textBuffer = StringBuffer();
+  final graphics = <int, ImageElement>{};
+  var lineIndex = 0;
+  var graphicBytes = 0;
   var offset = 0;
 
   while (offset < data.length) {
@@ -145,27 +162,102 @@ CPCLParseResult parseCPCLFromBytes(Uint8List data) {
     if (offset >= data.length) break;
 
     final lineStart = offset;
-    while (
-        offset < data.length && data[offset] != 0x0A && data[offset] != 0x0D) {
-      offset++;
+    // Only inspect a bounded command prefix. Never decode/trim binary data
+    // as a line, or skip spaces that could be the first graphic byte.
+    var prefixEnd = offset;
+    while (prefixEnd < data.length &&
+        prefixEnd - lineStart < 128 &&
+        data[prefixEnd] != 0x0A &&
+        data[prefixEnd] != 0x0D) {
+      prefixEnd++;
     }
-    final line = latin1.decode(data.sublist(lineStart, offset));
-
-    textBuffer.writeln(line);
-    final trimmed = line.trim();
-
-    if (RegExp(r'^(CG|VGRAPHIC)\s+', caseSensitive: false).hasMatch(trimmed)) {
-      final cmd = trimmed.split(RegExp(r'\s+')).first.toUpperCase();
-      warnings.add(
-        'unrecoverable: $cmd binary graphic unsupported in byte-stream preview '
-        '(framing deferred to PREVIEW-05).',
-      );
+    final prefix = latin1.decode(data.sublist(lineStart, prefixEnd));
+    if (prefixEnd - lineStart == 128 && prefix.trim().isEmpty) {
+      warnings.add('unrecoverable: CPCL command prefix exceeds preview limit.');
       return _cpclFatal(textBuffer, warnings);
     }
+    final graphicCommand = _cpclGraphicCommand.firstMatch(prefix);
+    if (graphicCommand != null) {
+      final cmd = graphicCommand.group(1)!.toUpperCase();
+      final header = _cpclGraphicHeader.firstMatch(prefix);
+      final binary = cmd == 'CG' || cmd == 'COMPRESSED-GRAPHICS';
+      final expanded = cmd == 'EG' || cmd == 'EXPANDED-GRAPHICS';
+
+      if ((!binary && !expanded) || header == null) {
+        warnings.add('unrecoverable: $cmd unsupported or malformed graphic header.');
+        return _cpclFatal(textBuffer, warnings);
+      }
+      final rowBytes = int.tryParse(header.group(2)!);
+      final rows = int.tryParse(header.group(3)!);
+      final x = int.tryParse(header.group(4)!);
+      final y = int.tryParse(header.group(5)!);
+      // Bound raster allocation and integer multiplication before reading
+      // the payload. This is a software preview limit, not a device claim.
+      if (rowBytes == null || rows == null || x == null || y == null ||
+          rowBytes < 1 || rowBytes > 999 ||
+          rows < 1 || rows > 65535 ||
+          x > 65535 || y > 65535 ||
+          rowBytes * rows > 512 * 1024 - graphicBytes) {
+        warnings.add('unrecoverable: $cmd invalid or oversized graphic dimensions.');
+        return _cpclFatal(textBuffer, warnings);
+      }
+      final count = rowBytes * rows;
+      graphicBytes += count;
+      final payloadStart = lineStart + header.end;
+      final payloadEnd = payloadStart + (binary ? count : count * 2);
+      // A complete graphic must be followed by a line ending. Otherwise
+      // the next command boundary is untrustworthy.
+      if (payloadEnd >= data.length ||
+          (data[payloadEnd] != 0x0A && data[payloadEnd] != 0x0D)) {
+        warnings.add('unrecoverable: $cmd truncated or incorrectly framed graphic.');
+        return _cpclFatal(textBuffer, warnings);
+      }
+      final bytes = Uint8List(count);
+      if (binary) {
+        bytes.setRange(0, count, data, payloadStart);
+      } else {
+        for (var i = 0; i < count; i++) {
+          final hi = _cpclHexDigit(data[payloadStart + i * 2]);
+          final lo = _cpclHexDigit(data[payloadStart + i * 2 + 1]);
+          if (hi < 0 || lo < 0) {
+            warnings.add('unrecoverable: $cmd invalid ASCII hex graphic.');
+            return _cpclFatal(textBuffer, warnings);
+          }
+          bytes[i] = (hi << 4) | lo;
+        }
+      }
+      graphics[lineIndex] = ImageElement(
+        bitmap: MonochromeBitmap(
+          data: bytes,
+          width: rowBytes * 8,
+          height: rows,
+          bytesPerRow: rowBytes,
+        ),
+        options: ImageOptions(
+          x: x,
+          y: y,
+          width: rowBytes * 8,
+          height: rows,
+        ),
+      );
+      // Preserve command order in the text parser without ever including
+      // graphic bytes in scannedText.
+      textBuffer.writeln(prefix.substring(0, header.end).trimRight());
+      lineIndex++;
+      offset = payloadEnd;
+      continue;
+    }
+
+    while (offset < data.length &&
+        data[offset] != 0x0A && data[offset] != 0x0D) {
+      offset++;
+    }
+    textBuffer.writeln(latin1.decode(data.sublist(lineStart, offset)));
+    lineIndex++;
   }
 
   final scanned = textBuffer.toString();
-  final parsed = parseCPCL(scanned);
+  final parsed = _parseCPCL(scanned, graphics: graphics);
   return CPCLParseResult(
     elements: parsed.elements,
     widthDots: parsed.widthDots,
@@ -174,6 +266,22 @@ CPCLParseResult parseCPCLFromBytes(Uint8List data) {
     warnings: warnings,
     scannedText: scanned,
   );
+}
+
+final _cpclGraphicCommand = RegExp(
+  r'^[ \t]*(CG|EG|COMPRESSED-GRAPHICS|EXPANDED-GRAPHICS|VCG|VEG|VGRAPHIC|VCOMPRESSED-GRAPHICS|VEXPANDED-GRAPHICS)(?=[ \t]|$)',
+  caseSensitive: false,
+);
+final _cpclGraphicHeader = RegExp(
+  r'^[ \t]*(CG|EG|COMPRESSED-GRAPHICS|EXPANDED-GRAPHICS)[ \t]+(\d+)[ \t]+(\d+)[ \t]+(\d+)[ \t]+(\d+)[ \t]',
+  caseSensitive: false,
+);
+
+int _cpclHexDigit(int byte) {
+  if (byte >= 0x30 && byte <= 0x39) return byte - 0x30;
+  if (byte >= 0x41 && byte <= 0x46) return byte - 0x41 + 10;
+  if (byte >= 0x61 && byte <= 0x66) return byte - 0x61 + 10;
+  return -1;
 }
 
 CPCLParseResult _cpclFatal(StringBuffer textBuffer, List<String> warnings) {

@@ -8,7 +8,7 @@ import 'preview_scene.dart';
 import 'types.dart';
 import 'utils.dart';
 
-/// Printer language for [previewFromBytes] (PREVIEW-02 scope).
+/// Printer language for [previewFromBytes].
 enum PreviewByteProtocol {
   /// TSC / TSPL2 label commands (Latin-1 text lines + optional BITMAP payloads).
   tsc,
@@ -18,6 +18,9 @@ enum PreviewByteProtocol {
 
   /// ESC/POS binary receipt stream.
   escpos,
+
+  /// ZPL single-label ASCII-hex raster jobs.
+  zpl,
 }
 
 /// Preview reconstruction fidelity for a byte stream.
@@ -135,7 +138,7 @@ PreviewFromBytesResult previewFromBytes(
       diagnostics.add(
         const PreviewDiagnostic(
           code: 'unknown_protocol',
-          message: 'Could not detect TSC, CPCL, or ESC/POS from stream header.',
+          message: 'Could not detect TSC, CPCL, ESC/POS, or ZPL from stream header.',
         ),
       );
       return _failedResult(diagnostics);
@@ -161,6 +164,8 @@ PreviewFromBytesResult previewFromBytes(
       return _previewCpcl(data, diagnostics, resolved, receiptWidthMm);
     case PreviewByteProtocol.escpos:
       return _previewEscpos(data, diagnostics, resolved, receiptWidthMm);
+    case PreviewByteProtocol.zpl:
+      return _previewZplRaster(data, diagnostics);
   }
 }
 
@@ -236,6 +241,9 @@ Set<PreviewByteProtocol> _detectProtocols(Uint8List data) {
   if (firstLine.toUpperCase().startsWith('SIZE ')) {
     found.add(PreviewByteProtocol.tsc);
   }
+  if (firstLine.startsWith('^XA')) {
+    found.add(PreviewByteProtocol.zpl);
+  }
   if (firstLine.startsWith('! ')) {
     found.add(PreviewByteProtocol.cpcl);
   }
@@ -298,6 +306,16 @@ PreviewFromBytesResult _previewCpcl(
     return _framingFailedResult(diagnostics, protocol);
   }
   _appendCpclLineDiagnostics(parsed.scannedText, diagnostics);
+  final printJobs = parsed.scannedText.split('\n')
+      .where((line) => line.trim().toUpperCase() == 'PRINT').length;
+  if (printJobs > 1) {
+    diagnostics.add(const PreviewDiagnostic(
+      code: 'limitation',
+      message: 'Multiple CPCL jobs are shown as one scene. '
+          'Pass one job per buffer for precise reconstruction.',
+      command: 'PRINT',
+    ));
+  }
 
   final dpi = parsed.dpi;
   final width = parsed.widthDots > 0
@@ -329,6 +347,141 @@ PreviewFromBytesResult _previewCpcl(
     scene: scene,
     diagnostics: List.unmodifiable(diagnostics),
     fidelity: fidelity,
+    widthDots: width,
+    heightDots: height,
+    dpi: dpi,
+    effectiveWidthDots: scene.widthDots,
+    effectiveHeightDots: scene.heightDots,
+  );
+}
+
+/// Strict raster-only ZPL subset used by merchant print jobs. Do not
+/// interpret embedded command-like data or silently render unsupported
+/// printer state. A general ZPL command preview is a separate feature.
+PreviewFromBytesResult _previewZplRaster(
+  Uint8List data,
+  List<PreviewDiagnostic> diagnostics,
+) {
+  const protocol = PreviewByteProtocol.zpl;
+  PreviewFromBytesResult fail(String message, {String command = '^GF'}) {
+    diagnostics.add(PreviewDiagnostic(
+      code: 'framing_error',
+      message: message,
+      command: command,
+    ));
+    return _framingFailedResult(diagnostics, protocol);
+  }
+
+  if (data.length > 2 * 1024 * 1024) {
+    return fail('ZPL raster stream exceeds the software preview limit.');
+  }
+  final code = latin1.decode(data);
+  final header = RegExp(
+    r'^\s*\^XA\s*\^PW(\d+)\s*\^LL(\d+)\s*\^LH0,0\s*',
+  ).firstMatch(code);
+  if (header == null) {
+    return fail(
+      'Only a single raster job with explicit ^PW, ^LL and ^LH0,0 is supported.',
+      command: '^XA',
+    );
+  }
+  final width = int.tryParse(header.group(1)!);
+  final height = int.tryParse(header.group(2)!);
+  if (width == null || height == null ||
+      width < 1 || width > 65535 || height < 1 || height > 65535) {
+    return fail('Invalid ZPL canvas dimensions.', command: '^PW/^LL');
+  }
+
+  final bandHeader = RegExp(r'\^FO(\d+),(\d+)\^GFA,(\d+),(\d+),(\d+),');
+  final end = RegExp(r'(?:\^PQ1\s*)?\^XZ\s*$');
+  final whitespace = RegExp(r'\s*');
+  final elements = <LabelElement>[];
+  var offset = header.end;
+  var totalBytes = 0;
+
+  while (end.matchAsPrefix(code, offset) == null) {
+    final field = bandHeader.matchAsPrefix(code, offset);
+    if (field == null) {
+      return fail('Unsupported ZPL command or missing ^XZ in raster job.');
+    }
+
+    final x = int.tryParse(field.group(1)!);
+    final y = int.tryParse(field.group(2)!);
+    final transmitted = int.tryParse(field.group(3)!);
+    final count = int.tryParse(field.group(4)!);
+    final rowBytes = int.tryParse(field.group(5)!);
+    if (x == null || y == null || transmitted == null ||
+        count == null || rowBytes == null ||
+        count < 1 || count > 99999 ||
+        rowBytes < 1 || rowBytes > count ||
+        count % rowBytes != 0 || transmitted != count ||
+        count > 512 * 1024 - totalBytes ||
+        x + rowBytes * 8 > width || y + count ~/ rowBytes > height) {
+      return fail('Invalid ZPL graphic count, dimensions, or canvas bounds.');
+    }
+    final rows = count ~/ rowBytes;
+    final payloadEnd = code.indexOf('^FS', field.end);
+    if (payloadEnd < 0) return fail('Missing ^FS after ZPL graphic data.');
+    final bytes = Uint8List(count);
+    // Work at nibble granularity. Comma fills the rest of the current row
+    // with white (zero) pixels, including an entirely blank row.
+    final rowNibbles = rowBytes * 2;
+    var nibble = 0;
+    for (var i = field.end; i < payloadEnd; i++) {
+      final ch = code.codeUnitAt(i);
+      if (ch == 0x0D || ch == 0x0A || ch == 0x20 || ch == 0x09) continue;
+      if (nibble >= count * 2) return fail('Excess ZPL graphic data.');
+      if (ch == 0x2C) {
+        nibble += rowNibbles - nibble % rowNibbles;
+        continue;
+      }
+      final value = ch >= 0x30 && ch <= 0x39
+          ? ch - 0x30
+          : ch >= 0x41 && ch <= 0x46
+              ? ch - 0x41 + 10
+              : ch >= 0x61 && ch <= 0x66
+                  ? ch - 0x61 + 10
+                  : -1;
+      if (value < 0) {
+        return fail('Unsupported or invalid ZPL raster encoding.');
+      }
+      bytes[nibble ~/ 2] |= value << (nibble.isEven ? 4 : 0);
+      nibble++;
+    }
+    if (nibble != count * 2) return fail('Truncated ZPL graphic data.');
+    totalBytes += count;
+    elements.add(ImageElement(
+      bitmap: MonochromeBitmap(
+        data: bytes,
+        width: rowBytes * 8,
+        height: rows,
+        bytesPerRow: rowBytes,
+      ),
+      options: ImageOptions(x: x, y: y, width: rowBytes * 8, height: rows),
+    ));
+    offset = whitespace.matchAsPrefix(code, payloadEnd + 3)!.end;
+  }
+
+  const dpi = 203;
+  diagnostics.add(const PreviewDiagnostic(
+    code: 'approximated',
+    message: 'ZPL job encodes dot dimensions, not printer DPI; '
+        '203 DPI assumed for this software preview.',
+  ));
+  final scene = PreviewScene.fromResolved(
+    _resolvedFromParsed(
+      elements: elements,
+      widthDots: width,
+      heightDots: height,
+      dpi: dpi,
+    ),
+    languageName: 'ZPL',
+  );
+  return PreviewFromBytesResult(
+    protocol: protocol,
+    scene: scene,
+    diagnostics: List.unmodifiable(diagnostics),
+    fidelity: _fidelityFromDiagnostics(diagnostics, elements.isEmpty),
     widthDots: width,
     heightDots: height,
     dpi: dpi,
@@ -479,8 +632,7 @@ PreviewDiagnostic _tsplStreamWarningDiagnostic(String message) {
 PreviewDiagnostic _cpclStreamWarningDiagnostic(String message) {
   if (message.startsWith('unrecoverable:')) {
     final body = message.substring('unrecoverable:'.length).trim();
-    final command =
-        body.toUpperCase().startsWith('VGRAPHIC') ? 'VGRAPHIC' : 'CG';
+    final command = body.split(RegExp(r'\s+')).first.toUpperCase();
     return PreviewDiagnostic(
       code: 'framing_error',
       message: body,
@@ -694,7 +846,9 @@ void _appendCpclLineDiagnostics(
     const nonVisual = {'FORM', 'PRINT', 'LABEL', 'CONTRAST', 'SPEED', 'BEEP'};
     if (nonVisual.contains(cmd)) continue;
 
-    const unsupportedVisual = {'BARCODE', 'BARCODER', 'VGRAPHIC', 'EG', 'CG'};
+    if (const {'EG', 'CG', 'EXPANDED-GRAPHICS', 'COMPRESSED-GRAPHICS'}
+        .contains(cmd)) continue;
+    const unsupportedVisual = {'BARCODE', 'BARCODER', 'VGRAPHIC', 'VEG', 'VCG'};
     diagnostics.add(
       PreviewDiagnostic(
         code: unsupportedVisual.contains(cmd)

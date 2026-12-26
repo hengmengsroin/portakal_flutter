@@ -1,5 +1,8 @@
 ## Unreleased
 
+- Reconstruct horizontal CPCL EG (single-line ASCII hex) and CG (exact-length binary) raster bands; reject malformed or oversized graphics and unsupported vertical framing.
+- Add `PreviewByteProtocol.zpl` for explicit-size, single-job ZPL `^GFA` raster labels, including comma row padding as used by Thnam. Other ZPL formats and controls fail closed; assumed DPI is diagnostic. Exhaustive switches over the public enum need a ZPL case; no existing enum values were reordered.
+
 - Preserve continuous ESC/POS raster receipt geometry across successive bands; expand the simulated canvas to fit recognized raster extents and reject zero-size raster headers.
 - Add merchant-safe `writePrintJob` with connection-only retries and typed uncertain delivery errors. The legacy replaying `writeWithRetry` API is retained for compatibility and documented as unsuitable for physical print jobs.
 - Reject non-positive chunk sizes and negative delay/retry settings before transport I/O; snapshot bytes across asynchronous chunk writes.

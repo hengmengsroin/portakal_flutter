@@ -57,7 +57,7 @@ void main() {
 - **Expanded Graphics (EG)**: `expandedGraphics(x, y, bitmap)` emits `EG <widthBytes> <height> <x> <y> <hexData>`.
 
 > [!NOTE]
-> **CG Binary Graphics**: The binary compressed graphics (`CG`) command path is currently `N/S-SDK`. Raster images are compiled using standard `EG` hex representation.
+> **CG Binary Graphics**: The compiler still emits standard `EG` hex representation. The raw-byte preview accepts horizontal `CG` binary and single-line `EG` hex, consuming declared width-in-bytes × height and requiring a trailing line ending. Vertical graphic commands remain unsupported. See [Zebra's CG reference](https://cpws.zebra.com/cpws/docs/comtec/cgcommand.pdf).
 
 ---
 

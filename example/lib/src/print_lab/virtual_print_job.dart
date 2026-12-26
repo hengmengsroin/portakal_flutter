@@ -53,6 +53,7 @@ class LabJob {
     final selected = switch (protocol) {
       ExampleProtocol.tsc => PreviewByteProtocol.tsc,
       ExampleProtocol.cpcl => PreviewByteProtocol.cpcl,
+      ExampleProtocol.zpl => PreviewByteProtocol.zpl,
       ExampleProtocol.escpos => PreviewByteProtocol.escpos,
       _ => null,
     };
