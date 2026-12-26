@@ -256,6 +256,7 @@ PreviewFromBytesResult _previewTsc(
     return _framingFailedResult(diagnostics, protocol);
   }
   _appendTsplCommandDiagnostics(parsed, diagnostics);
+  _appendTsplMappingDiagnostics(parsed, diagnostics);
   _appendTsplStateAndJobDiagnostics(parsed, diagnostics);
 
   final width = parsed.widthDots;
@@ -425,7 +426,9 @@ PreviewFidelity _fidelityFromDiagnostics(
         d.code == 'unapplied_state' ||
         d.code == 'limitation' ||
         d.code == 'unsupported_encoding' ||
-        d.code == 'protocol_override',
+        d.code == 'protocol_override' ||
+        d.code == 'unsupported_symbology' ||
+        d.code == 'unsupported_compositing',
   );
   if (noVisualElements || degradesFidelity) return PreviewFidelity.partial;
   return PreviewFidelity.complete;
@@ -560,8 +563,6 @@ const _tsplNonVisual = {
 };
 
 const _tsplUnsupportedVisual = {
-  'BARCODE',
-  'QRCODE',
   'DMATRIX',
   'PDF417',
   'AZTEC',
@@ -570,7 +571,6 @@ const _tsplUnsupportedVisual = {
   'MPDF417',
   'CODABLOCK',
   'TLC39',
-  'BITMAP',
   'PUTBMP',
   'PUTPCX',
   'BLOCK',
@@ -585,6 +585,9 @@ const _tsplVisualMapped = {
   'DIAGONAL',
   'REVERSE',
   'ERASE',
+  'BARCODE',
+  'QRCODE',
+  'BITMAP',
 };
 
 /// Commands handled via [unapplied_state] / job diagnostics only.
@@ -596,6 +599,21 @@ const _tsplStateHandled = {
   'CODEPAGE',
   'PRINT',
 };
+
+void _appendTsplMappingDiagnostics(
+  TSPLParseResult parsed,
+  List<PreviewDiagnostic> diagnostics,
+) {
+  for (final note in tsplPreviewMappingNotes(parsed.commands)) {
+    diagnostics.add(
+      PreviewDiagnostic(
+        code: note.code,
+        message: note.message,
+        command: note.command,
+      ),
+    );
+  }
+}
 
 void _appendTsplCommandDiagnostics(
   TSPLParseResult parsed,
@@ -616,9 +634,6 @@ void _appendTsplCommandDiagnostics(
     if (_tsplStateHandled.contains(cmd.cmd)) continue;
 
     if (_tsplUnsupportedVisual.contains(cmd.cmd)) {
-      final alreadyBitmap = cmd.cmd == 'BITMAP' &&
-          diagnostics.any((d) => d.command == 'BITMAP');
-      if (alreadyBitmap) continue;
       diagnostics.add(
         PreviewDiagnostic(
           code: 'unsupported_visual',
@@ -707,6 +722,10 @@ void _mapEscposParserWarnings(
       code = 'truncated';
     } else if (w.contains('Non-ASCII')) {
       code = 'unsupported_encoding';
+    } else if (w.contains('not encoded for preview')) {
+      code = 'unsupported_symbology';
+    } else if (w.contains('compositing approximated')) {
+      code = 'unsupported_compositing';
     } else if (w.contains('not supported')) {
       code = 'unsupported_visual';
     }
@@ -728,20 +747,5 @@ void _appendEscposCommandDiagnostics(
 ) {
   for (final cmd in parsed.commands) {
     if (_escposNonVisual.contains(cmd.name)) continue;
-    if (cmd.name == 'GS k' || cmd.name == 'GS v 0') {
-      if (diagnostics.any(
-        (d) => d.command == cmd.name && d.code == 'unsupported_visual',
-      )) {
-        continue;
-      }
-      diagnostics.add(
-        PreviewDiagnostic(
-          code: 'unsupported_visual',
-          message:
-              '${cmd.name} is not shown in preview yet (simulated preview only).',
-          command: cmd.name,
-        ),
-      );
-    }
   }
 }

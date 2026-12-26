@@ -27,7 +27,8 @@ void main() {
         parsed.commands.where((c) => c.cmd == 'TEXT').length,
         equals(1),
       );
-      expect(parsed.warnings.any((w) => w.contains('consumed')), isTrue);
+      expect(parsed.commands.where((c) => c.cmd == 'BITMAP').single.bitmapPayload,
+          equals(payload));
     });
 
     test('embedded TSPL-like ASCII inside payload is ignored', () {
@@ -105,7 +106,11 @@ void main() {
       );
       final parsed = parseTSPLFromBytes(compiled);
       expect(parsed.commands.any((c) => c.cmd == 'BITMAP'), isTrue);
-      expect(parsed.warnings, isNotEmpty);
+      expect(parsed.elements.whereType<ImageElement>().length, equals(1));
+      final bmp = monochromeBitmapFromTsplCommand(
+        parsed.commands.firstWhere((c) => c.cmd == 'BITMAP'),
+      );
+      expect(bmp!.data, equals(rawBitmapData));
     });
 
     test('previewFromBytes parses TEXT after compiled BITMAP', () {

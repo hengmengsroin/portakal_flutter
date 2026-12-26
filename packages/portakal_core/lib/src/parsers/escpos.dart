@@ -35,6 +35,10 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
   String? currentAlign;
   bool boldOn = false;
   int widthScale = 1, heightScale = 1;
+  var receiptY = 0;
+  var barcodeHeight = 80;
+  var barcodeModuleWidth = 3;
+  var barcodeHri = 0;
 
   parseLoop:
   while (i < data.length) {
@@ -142,6 +146,24 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
             i += 3;
           }
           continue;
+        case 0x68: // GS h (barcode height)
+          if (i + 2 < data.length) {
+            barcodeHeight = data[i + 2];
+          }
+          i += 3;
+          continue;
+        case 0x77: // GS w (barcode module width)
+          if (i + 2 < data.length) {
+            barcodeModuleWidth = data[i + 2];
+          }
+          i += 3;
+          continue;
+        case 0x48: // GS H (HRI position)
+          if (i + 2 < data.length) {
+            barcodeHri = data[i + 2];
+          }
+          i += 3;
+          continue;
         case 0x6B: // GS k (barcode)
           if (i + 3 < data.length) {
             final type = data[i + 2];
@@ -156,6 +178,29 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
                   params: {'type': type, 'data': bcData},
                 ),
               );
+              final sym = _escposBarcodeSymbology(type);
+              if (sym == null) {
+                warnings.add(
+                  'GS k symbology type $type is not encoded for preview.',
+                );
+              }
+              if (sym != null && bcData.isNotEmpty) {
+                final h = barcodeHeight.clamp(1, 255);
+                elements.add(
+                  BarcodeElement(
+                    content: bcData,
+                    options: BarcodeOptions(
+                      x: 0,
+                      y: receiptY,
+                      type: sym,
+                      height: h,
+                      readable: barcodeHri == 0 ? 0 : 1,
+                      narrow: barcodeModuleWidth.clamp(2, 6),
+                    ),
+                  ),
+                );
+                receiptY += h + (barcodeHri == 0 ? 8 : 24);
+              }
               i += 4 + len;
             } else {
               warnings.add(
@@ -193,6 +238,32 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
               unrecoverable = true;
               break parseLoop;
             }
+            final rasterBytes =
+                Uint8List.sublistView(data, i + 8, i + 8 + payload);
+            final width = bytesPerRow * 8;
+            final bmp = MonochromeBitmap(
+              data: rasterBytes,
+              width: width,
+              height: rows,
+              bytesPerRow: bytesPerRow,
+            );
+            elements.add(
+              ImageElement(
+                bitmap: bmp,
+                options: ImageOptions(
+                  x: 0,
+                  y: receiptY,
+                  width: width,
+                  height: rows,
+                ),
+              ),
+            );
+            receiptY += rows + 8;
+            if (mode != 0) {
+              warnings.add(
+                'GS v 0 mode $mode compositing approximated as normal (0) in preview.',
+              );
+            }
             i += 8 + payload;
           } else {
             warnings.add(
@@ -212,12 +283,20 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
         i++;
       }
       final text = String.fromCharCodes(data.sublist(start, i));
+      final lineHeight = 12 * heightScale;
       elements.add(
         TextElement(
           content: text,
-          options: TextOptions(align: currentAlign, bold: boldOn ? true : null),
+          options: TextOptions(
+            x: 0,
+            y: receiptY,
+            align: currentAlign,
+            bold: boldOn ? true : null,
+            yScale: heightScale,
+          ),
         ),
       );
+      receiptY += lineHeight;
       continue;
     }
 
@@ -237,4 +316,21 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
     warnings: warnings,
     unrecoverableFramingError: unrecoverable,
   );
+}
+
+String? _escposBarcodeSymbology(int typeByte) {
+  switch (typeByte) {
+    case 73:
+      return '128';
+    case 69:
+      return '39';
+    case 72:
+      return 'EAN13';
+    case 67:
+      return 'EAN8';
+    case 65:
+      return 'UPCA';
+    default:
+      return null;
+  }
 }
