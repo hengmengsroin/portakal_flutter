@@ -845,23 +845,39 @@ TSPLCommand _parseQRCode(String rest) {
   final params = _splitParams(rest);
   if (params.length < 7) return TSPLCommand('QRCODE', {'raw': rest});
 
+  // Our own TSPL writer emits quoted enum tokens. Normalize those
+  // fields individually; never interpret a quoted comma-separated group
+  // as several parameters.
+  final x = int.tryParse(params[0]);
+  final y = int.tryParse(params[1]);
+  final ecc = _unquote(params[2]).toUpperCase();
+  final cellWidth = int.tryParse(params[3]);
+  final mode = _unquote(params[4]).toUpperCase();
+  final rotation = int.tryParse(params[5]);
+  if (x == null || y == null || x < 0 || y < 0 ||
+      cellWidth == null || cellWidth < 1 || cellWidth > 10 ||
+      !const {'L', 'M', 'Q', 'H'}.contains(ecc) ||
+      rotation == null || !const {0, 90, 180, 270}.contains(rotation)) {
+    return TSPLCommand('QRCODE', {'raw': rest});
+  }
+
   final data = <String, dynamic>{
-    'x': int.tryParse(params[0]) ?? 0,
-    'y': int.tryParse(params[1]) ?? 0,
-    'ecc': params[2],
-    'cellWidth': int.tryParse(params[3]) ?? 0,
-    'mode': params[4],
-    'rotation': int.tryParse(params[5]) ?? 0,
+    'x': x,
+    'y': y,
+    'ecc': ecc,
+    'cellWidth': cellWidth,
+    'mode': mode,
+    'rotation': rotation,
   };
 
-  // Find content — last quoted param
-  int contentIdx = params.length - 1;
+  final contentIdx = params.length - 1;
   data['content'] = _unquote(params[contentIdx]);
 
-  // Parse optional model and mask
+  // Parse optional model and mask, including our writer's quoted form.
   for (int j = 6; j < contentIdx; j++) {
-    if (params[j].startsWith('M')) data['model'] = params[j];
-    if (params[j].startsWith('S')) data['mask'] = params[j];
+    final token = _unquote(params[j]).toUpperCase();
+    if (token.startsWith('M')) data['model'] = token;
+    if (token.startsWith('S')) data['mask'] = token;
   }
 
   return TSPLCommand('QRCODE', data);

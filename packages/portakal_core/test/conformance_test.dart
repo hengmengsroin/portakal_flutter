@@ -64,19 +64,19 @@ void main() {
           () {
         // Version 1 ECC M max capacity: 14 bytes
         final v1Payload = '12345678901234'; // 14 bytes
-        final matrixV1 = QrCodeEncoder.encode(v1Payload, ecc: 'M')!;
+        final matrixV1 = QrCodeEncoder.encode(v1Payload, ecc: 'M', allowAlphanumeric: false)!;
         expect(matrixV1.size, equals(21));
         expect(_decodeQrMatrix(matrixV1), equals(v1Payload));
 
         // Version 2 ECC M max capacity: 26 bytes (15 bytes forces V2)
         final v2Payload = '123456789012345'; // 15 bytes -> V2 (25x25)
-        final matrixV2 = QrCodeEncoder.encode(v2Payload, ecc: 'M')!;
+        final matrixV2 = QrCodeEncoder.encode(v2Payload, ecc: 'M', allowAlphanumeric: false)!;
         expect(matrixV2.size, equals(25));
         expect(_decodeQrMatrix(matrixV2), equals(v2Payload));
 
         // Version 5 ECC L capacity: 106 bytes (forces V5: 37x37)
         final v5Payload = 'A' * 90;
-        final matrixV5 = QrCodeEncoder.encode(v5Payload, ecc: 'L')!;
+        final matrixV5 = QrCodeEncoder.encode(v5Payload, ecc: 'L', allowAlphanumeric: false)!;
         expect(matrixV5.size, equals(37));
         expect(_decodeQrMatrix(matrixV5), equals(v5Payload));
 
@@ -85,6 +85,40 @@ void main() {
         final matrixV10 = QrCodeEncoder.encode(v10Payload, ecc: 'L')!;
         expect(matrixV10.size, equals(57));
         expect(_decodeQrMatrix(matrixV10), equals(v10Payload));
+      });
+
+      test('Compact product identifiers retain their contents and ECC', () {
+        const productId = 'BN000000005360600101P1AL040000000002';
+        final oldMatrix = QrCodeEncoder.encode(productId,
+            ecc: 'L', allowAlphanumeric: false)!;
+        final compact = QrCodeEncoder.encode(productId, ecc: 'L')!;
+        expect(oldMatrix.size, 29);
+        expect(compact.size, 25);
+        expect(_decodeQrMatrix(oldMatrix), productId);
+        expect(_decodeQrMatrix(compact), productId);
+
+        // Exercise odd pair tails, supported punctuation and all ECC levels.
+        for (final payload in [
+          productId.substring(1),
+          r'PRODUCT 1234-ABC/01:USD $%*+.',
+          'SKU-12345678901234567890',
+          'A' * 90,
+          'B' * 250,
+        ]) {
+          for (final ecc in ['L', 'M', 'Q', 'H']) {
+            final baseline = QrCodeEncoder.encode(payload,
+                ecc: ecc, allowAlphanumeric: false);
+            final candidate = QrCodeEncoder.encode(payload, ecc: ecc);
+            if (baseline == null) {
+              expect(candidate, isNull);
+            } else {
+              expect(candidate, isNotNull);
+              final matrix = candidate!;
+              expect(matrix.size, lessThanOrEqualTo(baseline.size));
+              expect(_decodeQrMatrix(matrix), payload);
+            }
+          }
+        }
       });
 
       test('Capacity limit enforcement and graceful rejection', () {
@@ -558,7 +592,7 @@ String? _decodeQrMatrix(QrCodeMatrix matrix) {
     }
   }
 
-  // 4. Parse Byte mode data stream
+  // 4. Parse byte or alphanumeric mode data stream
   int readBits(int offset, int count) {
     var result = 0;
     for (var i = 0; i < count; i++) {
@@ -573,6 +607,28 @@ String? _decodeQrMatrix(QrCodeMatrix matrix) {
   final mode = readBits(bitOffset, 4);
   bitOffset += 4;
 
+  if (mode == 2) {
+    const alphabet = r'0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:';
+    final countBits = version < 10 ? 9 : 11;
+    final count = readBits(bitOffset, countBits);
+    bitOffset += countBits;
+    if (bitOffset + (count ~/ 2) * 11 + (count.isOdd ? 6 : 0) >
+        dataBits.length) return null;
+    final result = StringBuffer();
+    for (var i = 0; i < count ~/ 2; i++) {
+      final value = readBits(bitOffset, 11);
+      bitOffset += 11;
+      if (value >= 45 * 45) return null;
+      result.write(alphabet[value ~/ 45]);
+      result.write(alphabet[value % 45]);
+    }
+    if (count.isOdd) {
+      final value = readBits(bitOffset, 6);
+      if (value >= 45) return null;
+      result.write(alphabet[value]);
+    }
+    return result.toString();
+  }
   if (mode != 4) return null;
 
   final charCountBits = version < 10 ? 8 : 16;

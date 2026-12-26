@@ -834,8 +834,11 @@ class PreviewScene {
         final rot = o.rotation ?? 0;
         final cellW = max(1, o.cellWidth ?? 4);
 
-        final qrMatrix =
-            QrCodeEncoder.encode(el.content, ecc: o.eccLevel ?? 'M');
+        final qrMatrix = QrCodeEncoder.encode(
+          el.content,
+          ecc: o.eccLevel ?? 'M',
+          allowAlphanumeric: (o.mode ?? 'A').toUpperCase() != 'M',
+        );
         if (qrMatrix != null) {
           final size = qrMatrix.size;
           const qz =
