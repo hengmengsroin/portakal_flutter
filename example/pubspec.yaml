@@ -40,6 +40,8 @@ dependencies:
 
   portakal_flutter:
     path: ../packages/portakal_flutter
+  portakal_core:
+    path: ../packages/portakal_core
   file_selector: ^1.1.0
 
 dev_dependencies:

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+
 import 'package:flutter_thermal_printer/flutter_thermal_printer.dart';
 import 'package:flutter_thermal_printer/utils/printer.dart';
 
@@ -99,6 +100,29 @@ class FlutterThermalPrinterTransport implements HardwarePrinterTransport {
 
   StreamSubscription<List<Printer>>? _pluginSubscription;
   final List<Printer> _rawPrinters = [];
+  // The plugin is a singleton. Keep physical operations mutually exclusive
+  // even if the operator leaves and reopens the bench during a write.
+  static bool _physicalOperationInProgress = false;
+  bool _scanActive = false;
+  bool _disposed = false;
+
+  Future<T> _exclusive<T>(Future<T> Function() action) async {
+    if (_disposed) throw StateError('Printer transport is closed.');
+    if (_physicalOperationInProgress) {
+      throw StateError('Another physical printer operation is still settling.');
+    }
+    _physicalOperationInProgress = true;
+    try {
+      return await action();
+    } finally {
+      _physicalOperationInProgress = false;
+    }
+  }
+
+  void _requireStoppedScan() {
+    if (_scanActive)
+      throw StateError('Stop discovery before printing or connecting.');
+  }
 
   FlutterThermalPrinterTransport() {
     _pluginSubscription = FlutterThermalPrinter.instance.devicesStream.listen((
@@ -109,47 +133,62 @@ class FlutterThermalPrinterTransport implements HardwarePrinterTransport {
         ..addAll(pluginPrinters);
 
       final mapped = pluginPrinters.map(_mapPluginPrinter).toList();
-      _streamController.add(mapped);
+      if (!_streamController.isClosed) _streamController.add(mapped);
     });
   }
 
   @override
-  Stream<List<DiscoveredPrinter>> get printersStream =>
-      _streamController.stream;
-
-  @override
-  Future<void> startScan({bool ble = true, bool usb = true}) async {
-    final types = <ConnectionType>[];
-    if (ble) types.add(ConnectionType.BLE);
-    if (usb) types.add(ConnectionType.USB);
-
-    await FlutterThermalPrinter.instance.getPrinters(
-      connectionTypes: types,
-      refreshDuration: const Duration(seconds: 2),
+  Stream<List<DiscoveredPrinter>> get printersStream async* {
+    // Reopened benches can see the latest discovered/connected state.
+    yield List<DiscoveredPrinter>.unmodifiable(
+      _rawPrinters.map(_mapPluginPrinter),
     );
+    yield* _streamController.stream;
   }
 
   @override
-  Future<void> stopScan() async {
+  Future<void> startScan({bool ble = true, bool usb = true}) =>
+      _exclusive(() async {
+        if (_scanActive) {
+          await FlutterThermalPrinter.instance.stopScan();
+          _scanActive = false;
+        }
+        final types = <ConnectionType>[];
+        if (ble) types.add(ConnectionType.BLE);
+        if (usb) types.add(ConnectionType.USB);
+        _scanActive = true;
+        // On failure remain conservatively active until stopScan succeeds.
+        await FlutterThermalPrinter.instance.getPrinters(
+          connectionTypes: types,
+          refreshDuration: const Duration(seconds: 2),
+        );
+      });
+
+  @override
+  Future<void> stopScan() => _exclusive(() async {
+    if (!_scanActive) return;
     await FlutterThermalPrinter.instance.stopScan();
-  }
+    _scanActive = false;
+  });
 
   @override
-  Future<bool> connect(DiscoveredPrinter printer) async {
+  Future<bool> connect(DiscoveredPrinter printer) => _exclusive(() async {
+    _requireStoppedScan();
     final raw = printer.rawDevice;
     if (raw is Printer) {
       return FlutterThermalPrinter.instance.connect(raw);
     }
     return false;
-  }
+  });
 
   @override
-  Future<void> disconnect(DiscoveredPrinter printer) async {
+  Future<void> disconnect(DiscoveredPrinter printer) => _exclusive(() async {
+    _requireStoppedScan();
     final raw = printer.rawDevice;
     if (raw is Printer) {
       await FlutterThermalPrinter.instance.disconnect(raw);
     }
-  }
+  });
 
   @override
   Future<WriteDiagnosticInfo> write(
@@ -192,60 +231,64 @@ class FlutterThermalPrinterTransport implements HardwarePrinterTransport {
     }
 
     try {
-      if (raw.connectionType == ConnectionType.BLE && raw.address != null) {
-        final services = await raw.discoverServices();
+      await _exclusive(() async {
+        _requireStoppedScan();
+        if (raw.connectionType == ConnectionType.BLE && raw.address != null) {
+          final services = await raw.discoverServices();
 
-        BleCharacteristic? writeChar;
-        BleCharacteristic? writeNoRespChar;
+          BleCharacteristic? writeChar;
+          BleCharacteristic? writeNoRespChar;
 
-        for (final service in services) {
-          for (final characteristic in service.characteristics) {
-            if (characteristic.properties.contains(
-              CharacteristicProperty.write,
-            )) {
-              writeChar ??= characteristic;
-            }
-            if (characteristic.properties.contains(
-              CharacteristicProperty.writeWithoutResponse,
-            )) {
-              writeNoRespChar ??= characteristic;
+          for (final service in services) {
+            for (final characteristic in service.characteristics) {
+              if (characteristic.properties.contains(
+                CharacteristicProperty.write,
+              )) {
+                writeChar ??= characteristic;
+              }
+              if (characteristic.properties.contains(
+                CharacteristicProperty.writeWithoutResponse,
+              )) {
+                writeNoRespChar ??= characteristic;
+              }
             }
           }
-        }
 
-        final targetChar = writeChar ?? writeNoRespChar;
-        if (targetChar == null) {
-          throw StateError(
-            'BLE GATT error: No writable characteristic found in ${services.length} services for ${raw.address}',
-          );
-        }
-
-        final withResponse = targetChar.properties.contains(
-          CharacteristicProperty.write,
-        );
-        final requestedMtu = Platform.isMacOS ? 150 : 500;
-        final mtu =
-            Platform.isWindows ? 50 : await raw.requestMtu(requestedMtu);
-        final maxChunkSize = (mtu > 3) ? (mtu - 3) : 20;
-
-        for (var i = 0; i < bytes.length; i += maxChunkSize) {
-          final chunk = bytes.sublist(
-            i,
-            (i + maxChunkSize > bytes.length)
-                ? bytes.length
-                : (i + maxChunkSize),
-          );
-
-          await targetChar.write(chunk, withResponse: withResponse);
-
-          if (bytes.length > maxChunkSize) {
-            await Future.delayed(const Duration(milliseconds: 10));
+          final targetChar = writeChar ?? writeNoRespChar;
+          if (targetChar == null) {
+            throw StateError(
+              'BLE GATT error: No writable characteristic found in ${services.length} services for ${raw.address}',
+            );
           }
+
+          final withResponse = targetChar.properties.contains(
+            CharacteristicProperty.write,
+          );
+          final requestedMtu = Platform.isMacOS ? 150 : 500;
+          final mtu = Platform.isWindows
+              ? 50
+              : await raw.requestMtu(requestedMtu);
+          final maxChunkSize = (mtu > 3) ? (mtu - 3) : 20;
+
+          for (var i = 0; i < bytes.length; i += maxChunkSize) {
+            final chunk = bytes.sublist(
+              i,
+              (i + maxChunkSize > bytes.length)
+                  ? bytes.length
+                  : (i + maxChunkSize),
+            );
+
+            await targetChar.write(chunk, withResponse: withResponse);
+
+            if (i + maxChunkSize < bytes.length) {
+              await Future<void>.delayed(const Duration(milliseconds: 10));
+            }
+          }
+        } else {
+          // Direct USB / Non-BLE transmission fallback via plugin
+          await FlutterThermalPrinter.instance.printData(raw, bytes.toList());
         }
-      } else {
-        // Direct USB / Non-BLE transmission fallback via plugin
-        await FlutterThermalPrinter.instance.printData(raw, bytes.toList());
-      }
+      });
 
       final duration = DateTime.now().difference(startTime);
       return WriteDiagnosticInfo(
@@ -273,6 +316,7 @@ class FlutterThermalPrinterTransport implements HardwarePrinterTransport {
 
   @override
   void dispose() {
+    _disposed = true;
     _pluginSubscription?.cancel();
     _streamController.close();
   }
@@ -394,12 +438,13 @@ class MockHardwarePrinterTransport implements HardwarePrinterTransport {
         duration: const Duration(milliseconds: 5),
         isSuccess: false,
         exceptionType: 'SocketException',
-        exceptionMessage: failureErrorMessage ??
+        exceptionMessage:
+            failureErrorMessage ??
             'Simulated BLE write timeout / characteristic not found',
       );
     }
 
-    transmittedBytes.add(bytes);
+    transmittedBytes.add(Uint8List.fromList(bytes));
     return WriteDiagnosticInfo(
       byteCount: bytes.length,
       hexPreview: hexPreview,

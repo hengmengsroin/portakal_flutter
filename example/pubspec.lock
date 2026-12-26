@@ -361,7 +361,7 @@ packages:
     source: hosted
     version: "2.1.8"
   portakal_core:
-    dependency: "direct overridden"
+    dependency: "direct main"
     description:
       path: "../packages/portakal_core"
       relative: true
