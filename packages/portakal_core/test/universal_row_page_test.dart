@@ -54,8 +54,10 @@ void main() {
       size: 1,
       cells: [
         RowCellElement(text: 'Widget A', x: 10, width: 300),
-        RowCellElement(text: 'x2', x: 310, width: 100, align: LabelTextAlign.center),
-        RowCellElement(text: r'$20.00', x: 410, width: 200, align: LabelTextAlign.right),
+        RowCellElement(
+            text: 'x2', x: 310, width: 100, align: LabelTextAlign.center),
+        RowCellElement(
+            text: r'$20.00', x: 410, width: 200, align: LabelTextAlign.right),
       ],
     );
 
@@ -67,7 +69,8 @@ void main() {
       cells: [
         RowCellElement(text: '', x: 20, width: 200),
         RowCellElement(text: 'TOTAL', x: 220, width: 180),
-        RowCellElement(text: r'$25.00', x: 400, width: 180, align: LabelTextAlign.right),
+        RowCellElement(
+            text: r'$25.00', x: 400, width: 180, align: LabelTextAlign.right),
       ],
     );
 
@@ -116,7 +119,8 @@ void main() {
         expect(idx1 < idx2 && idx2 < idx3, isTrue);
       });
 
-      test('skips empty cells while preserving subsequent cell coordinates', () {
+      test('skips empty cells while preserving subsequent cell coordinates',
+          () {
         final label = makeLabel([emptyMiddleCellRow]);
         final tscStr = latin1.decode(compileToTSCBytes(label));
 
@@ -151,35 +155,44 @@ void main() {
         final zplStr = utf8.decode(bytes);
 
         // Left cell: ^FO20,100 ... ^FB400,1,0,L,0 ... ^FDCoffee^FS
-        expect(zplStr, contains('^FO20,100^A0N,30,30^FB400,1,0,L,0^FDCoffee^FS'));
+        expect(
+            zplStr, contains('^FO20,100^A0N,30,30^FB400,1,0,L,0^FDCoffee^FS'));
         // Right cell: ^FO420,100 ... ^FB160,1,0,R,0 ... ^FD$5.00^FS
-        expect(zplStr, contains('^FO420,100^A0N,30,30^FB160,1,0,R,0^FD\$5.00^FS'));
+        expect(
+            zplStr, contains('^FO420,100^A0N,30,30^FB160,1,0,R,0^FD\$5.00^FS'));
       });
 
       test('lowers 3-cell RowElement with Center and Right ^FB alignment', () {
         final label = makeLabel([threeCellRow]);
         final zplStr = utf8.decode(compileToZPLBytes(label));
 
-        expect(zplStr, contains('^FO10,120^A0N,30,30^FB300,1,0,L,0^FDWidget A^FS'));
+        expect(zplStr,
+            contains('^FO10,120^A0N,30,30^FB300,1,0,L,0^FDWidget A^FS'));
         expect(zplStr, contains('^FO310,120^A0N,30,30^FB100,1,0,C,0^FDx2^FS'));
-        expect(zplStr, contains('^FO410,120^A0N,30,30^FB200,1,0,R,0^FD\$20.00^FS'));
+        expect(zplStr,
+            contains('^FO410,120^A0N,30,30^FB200,1,0,R,0^FD\$20.00^FS'));
       });
 
-      test('skips empty cells while preserving subsequent cell coordinates', () {
+      test('skips empty cells while preserving subsequent cell coordinates',
+          () {
         final label = makeLabel([emptyMiddleCellRow]);
         final zplStr = utf8.decode(compileToZPLBytes(label));
 
         expect(zplStr, isNot(contains('^FO20,150')));
-        expect(zplStr, contains('^FO220,150^A0N,30,30^FB180,1,0,L,0^FDTOTAL^FS'));
-        expect(zplStr, contains('^FO400,150^A0N,30,30^FB180,1,0,R,0^FD\$25.00^FS'));
+        expect(
+            zplStr, contains('^FO220,150^A0N,30,30^FB180,1,0,L,0^FDTOTAL^FS'));
+        expect(zplStr,
+            contains('^FO400,150^A0N,30,30^FB180,1,0,R,0^FD\$25.00^FS'));
       });
 
       test('applies row.size uniformly to font height and width', () {
         final label = makeLabel([scaledRow]);
         final zplStr = utf8.decode(compileToZPLBytes(label));
 
-        expect(zplStr, contains('^FO10,200^A0N,60,60^FB250,1,0,L,0^FDBIG LEFT^FS'));
-        expect(zplStr, contains('^FO260,200^A0N,60,60^FB250,1,0,L,0^FDBIG RIGHT^FS'));
+        expect(zplStr,
+            contains('^FO10,200^A0N,60,60^FB250,1,0,L,0^FDBIG LEFT^FS'));
+        expect(zplStr,
+            contains('^FO260,200^A0N,60,60^FB250,1,0,L,0^FDBIG RIGHT^FS'));
       });
 
       test('lowers DividerElement to ^GB graphic box', () {

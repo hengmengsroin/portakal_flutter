@@ -105,7 +105,9 @@ void main() {
       expect(row.cells[2].text, equals(r'$25.00'));
     });
 
-    test('throws InvalidConfigError when cell count does not match column count', () {
+    test(
+        'throws InvalidConfigError when cell count does not match column count',
+        () {
       final b = sequentialLabel(const LabelConfig(width: 80, height: 40));
       final table = b.table(
         columns: [
@@ -140,7 +142,9 @@ void main() {
   });
 
   group('LabelTable shared document state with parent builder', () {
-    test('table rows and divider advance parent builder cursor for subsequent elements', () {
+    test(
+        'table rows and divider advance parent builder cursor for subsequent elements',
+        () {
       final b = sequentialLabel(
         const LabelConfig(width: 80, height: 40),
         margin: 20,
@@ -173,7 +177,9 @@ void main() {
       expect((resolved.elements[4] as TextElement).options.y, equals(160));
     });
 
-    test('multiple tables interleave and advance shared document cursor deterministically', () {
+    test(
+        'multiple tables interleave and advance shared document cursor deterministically',
+        () {
       final b = sequentialLabel(
         const LabelConfig(width: 80, height: 40),
         margin: 20,

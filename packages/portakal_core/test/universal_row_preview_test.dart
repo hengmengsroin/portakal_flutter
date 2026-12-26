@@ -30,7 +30,9 @@ void main() {
   );
 
   group('Universal RowElement & DividerElement PreviewScene Lowering', () {
-    test('converts RowElement into PreviewTextItems with exact geometry and alignment', () {
+    test(
+        'converts RowElement into PreviewTextItems with exact geometry and alignment',
+        () {
       final label = makeLabel([
         RowElement(
           y: 100,
@@ -104,7 +106,9 @@ void main() {
       expect(item2.underline, isTrue);
     });
 
-    test('skips empty cells while keeping paint order and following cell properties', () {
+    test(
+        'skips empty cells while keeping paint order and following cell properties',
+        () {
       final label = makeLabel([
         RowElement(
           y: 150,
@@ -114,7 +118,11 @@ void main() {
           cells: [
             RowCellElement(text: '', x: 20, width: 200),
             RowCellElement(text: 'TOTAL', x: 220, width: 180),
-            RowCellElement(text: r'$50.00', x: 400, width: 220, align: LabelTextAlign.right),
+            RowCellElement(
+                text: r'$50.00',
+                x: 400,
+                width: 220,
+                align: LabelTextAlign.right),
           ],
         ),
       ]);
@@ -184,7 +192,8 @@ void main() {
       expect((scene.items[3] as PreviewTextItem).text, equals(r'$4.50'));
 
       expect(scene.items[4], isA<PreviewTextItem>());
-      expect((scene.items[4] as PreviewTextItem).text, equals('THANK YOU FOR SHOPPING'));
+      expect((scene.items[4] as PreviewTextItem).text,
+          equals('THANK YOU FOR SHOPPING'));
     });
   });
 }

@@ -4,7 +4,9 @@ import 'package:test/test.dart';
 
 void main() {
   group('Portakal 1.2 Hybrid Layout — Cross-Protocol Integration Suite', () {
-    test('1. Cross-Protocol Row Integration Test across all 9 printer compilers', () {
+    test(
+        '1. Cross-Protocol Row Integration Test across all 9 printer compilers',
+        () {
       final receipt = sequentialLabel(
         const LabelConfig(width: 80, height: 80, unit: Unit.mm),
       )
@@ -39,7 +41,8 @@ void main() {
       expect(starBytes, isNotEmpty);
 
       // Verify stream row single-line LF formatting
-      final escposText = ascii.decode(escposBytes.where((b) => b >= 32 || b == 10).toList());
+      final escposText =
+          ascii.decode(escposBytes.where((b) => b >= 32 || b == 10).toList());
       expect(escposText, contains('Coffee'));
       expect(escposText, contains(r'$5.00'));
       expect(escposText, contains('TOTAL'));
@@ -51,7 +54,8 @@ void main() {
       expect(svg, contains(r'$5.00'));
     });
 
-    test('2. Cross-Protocol Table Integration Test (Description | Qty | Total)', () {
+    test('2. Cross-Protocol Table Integration Test (Description | Qty | Total)',
+        () {
       final invoice = sequentialLabel(
         const LabelConfig(width: 80, height: 100, unit: Unit.mm),
       );
@@ -99,10 +103,12 @@ void main() {
       doc.text('Sequential Header'); // y = 20, advances to 48
 
       // Exact x/y element
-      doc.text('Exact Overlay', const TextOptions(x: 50, y: 300)); // does not advance currentY
+      doc.text('Exact Overlay',
+          const TextOptions(x: 50, y: 300)); // does not advance currentY
 
       // Exact box
-      doc.box(const BoxOptions(x: 10, y: 400, width: 200, height: 50)); // does not advance currentY
+      doc.box(const BoxOptions(
+          x: 10, y: 400, width: 200, height: 50)); // does not advance currentY
 
       // Sequential 2
       doc.text('Sequential Item'); // y = 48, advances to 76
@@ -124,11 +130,15 @@ void main() {
     test('4. 203 DPI vs 300 DPI physical metric scaling', () {
       final label203 = sequentialLabel(
         const LabelConfig(width: 80, height: 80, unit: Unit.mm, dpi: 203),
-      )..text('Line 1')..text('Line 2');
+      )
+        ..text('Line 1')
+        ..text('Line 2');
 
       final label300 = sequentialLabel(
         const LabelConfig(width: 80, height: 80, unit: Unit.mm, dpi: 300),
-      )..text('Line 1')..text('Line 2');
+      )
+        ..text('Line 1')
+        ..text('Line 2');
 
       final job203 = label203.resolve();
       final job300 = label300.resolve();
@@ -159,17 +169,26 @@ void main() {
 
       // 58mm -> 32 cols base capacity
       final bytes58 = compileToESCPOS(job58);
-      final line58 = utf8.decode(bytes58).split('\n').firstWhere((l) => l.contains('Left'));
+      final line58 = utf8
+          .decode(bytes58)
+          .split('\n')
+          .firstWhere((l) => l.contains('Left'));
       expect(line58.length, lessThanOrEqualTo(32));
 
       // 80mm -> 48 cols base capacity
       final bytes80 = compileToESCPOS(job80);
-      final line80 = utf8.decode(bytes80).split('\n').firstWhere((l) => l.contains('Left'));
+      final line80 = utf8
+          .decode(bytes80)
+          .split('\n')
+          .firstWhere((l) => l.contains('Left'));
       expect(line80.length, lessThanOrEqualTo(48));
 
       // Override charsPerLine: 42
       final bytesOverride = compileToESCPOS(job80, charsPerLine: 42);
-      final lineOverride = utf8.decode(bytesOverride).split('\n').firstWhere((l) => l.contains('Left'));
+      final lineOverride = utf8
+          .decode(bytesOverride)
+          .split('\n')
+          .firstWhere((l) => l.contains('Left'));
       expect(lineOverride.length, lessThanOrEqualTo(42));
     });
 

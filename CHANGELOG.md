@@ -1,5 +1,21 @@
 # Portakal Changelog
 
+## 1.3.0
+
+Portakal 1.3 introduces **byte-stream preview** (`previewFromBytes`) across `portakal_core` and `portakal_flutter` in lockstep, enabling `PreviewScene` generation directly from raw TSC/TSPL, CPCL, and ESC/POS `Uint8List` streams.
+
+### Added
+
+- **`previewFromBytes` API**: Build a `PreviewScene` from TSC/TSPL, CPCL, or ESC/POS `Uint8List` streams with protocol auto-detection or explicit override, fidelity classification, and structured diagnostics (simulated preview; not hardware-verified).
+- **Byte-Safe Parser Entry Points**: Added `parseTSPLFromBytes` and `parseCPCLFromBytes` Latin-1 byte entry points.
+- **Bitmap, Barcode & QR Preview Rendering**: TSPL `BITMAP`, `BARCODE`, and `QRCODE` commands and ESC/POS `GS v 0` raster and `GS k` 1D barcodes render directly in preview scenes.
+- **Diagnostics**: Added `unsupported_symbology` and `unsupported_compositing` diagnostics for unsupported barcode types and non-normal compositing modes.
+
+### Fixed
+
+- **Byte-Safe Framing & Protocol Detection**: Hardened inline binary framing for TSPL `BITMAP`, fail-safe `framing_error` handling for CPCL `CG`/`VGRAPHIC` and truncated ESC/POS `GS k`/`GS v 0` sequences, header-only protocol detection, and stricter fidelity classification.
+- **Lockstep Flutter Release**: Updated `portakal_flutter` to `1.3.0` depending on `portakal_core: ^1.3.0` and re-exporting all new byte-stream preview APIs.
+
 ## 1.2.1
 
 ### Documentation & Attribution

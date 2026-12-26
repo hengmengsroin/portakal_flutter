@@ -145,9 +145,8 @@ CPCLParseResult parseCPCLFromBytes(Uint8List data) {
     if (offset >= data.length) break;
 
     final lineStart = offset;
-    while (offset < data.length &&
-        data[offset] != 0x0A &&
-        data[offset] != 0x0D) {
+    while (
+        offset < data.length && data[offset] != 0x0A && data[offset] != 0x0D) {
       offset++;
     }
     final line = latin1.decode(data.sublist(lineStart, offset));

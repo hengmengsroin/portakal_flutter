@@ -41,7 +41,8 @@ PRINT 1
     test('ESC/POS signature inside TSPL BITMAP does not flip auto-detect', () {
       final header = latin1.encode('SIZE 80 mm,30 mm\nBITMAP 0,0,2,1,0,');
       final payload = Uint8List.fromList([0x1B, 0x40]);
-      final data = Uint8List.fromList([...header, ...payload, ...latin1.encode('\nPRINT 1\n')]);
+      final data = Uint8List.fromList(
+          [...header, ...payload, ...latin1.encode('\nPRINT 1\n')]);
       final result = previewFromBytes(data);
       expect(result.protocol, PreviewByteProtocol.tsc);
       expect(result.fidelity, isNot(PreviewFidelity.failed));
@@ -95,7 +96,8 @@ PRINT 2
 '''));
       final result = previewFromBytes(data, protocol: PreviewByteProtocol.tsc);
       expect(
-        result.diagnostics.any((d) => d.code == 'limitation' && d.command == 'PRINT'),
+        result.diagnostics
+            .any((d) => d.code == 'limitation' && d.command == 'PRINT'),
         isTrue,
       );
     });
@@ -146,7 +148,8 @@ PRINT 1
         ),
         isEmpty,
       );
-      expect(result.scene!.items.whereType<PreviewBitmapItem>().length, equals(1));
+      expect(
+          result.scene!.items.whereType<PreviewBitmapItem>().length, equals(1));
       expect(result.fidelity, PreviewFidelity.partial);
     });
 
@@ -165,7 +168,8 @@ PRINT 1
 
     test('invalid BITMAP dimensions fail without fabricated TEXT', () {
       final data = Uint8List.fromList(
-        latin1.encode('SIZE 40 mm,30 mm\nBITMAP 0,0,0,10,0,\nTEXT 1,1,"2",0,1,1,"NO"\n'),
+        latin1.encode(
+            'SIZE 40 mm,30 mm\nBITMAP 0,0,0,10,0,\nTEXT 1,1,"2",0,1,1,"NO"\n'),
       );
       final result = previewFromBytes(data, protocol: PreviewByteProtocol.tsc);
       expect(result.fidelity, PreviewFidelity.failed);
@@ -212,7 +216,8 @@ PRINT
         ...latin1.encode('Hello receipt'),
         0x0A,
       ]);
-      final result = previewFromBytes(data, protocol: PreviewByteProtocol.escpos);
+      final result =
+          previewFromBytes(data, protocol: PreviewByteProtocol.escpos);
       expect(result.protocol, PreviewByteProtocol.escpos);
       expect(result.scene, isNotNull);
       final texts = result.scene!.items.whereType<PreviewTextItem>();
@@ -257,7 +262,8 @@ PRINT 1
         0x01,
         ...latin1.encode('X'),
       ]);
-      final result = previewFromBytes(data, protocol: PreviewByteProtocol.escpos);
+      final result =
+          previewFromBytes(data, protocol: PreviewByteProtocol.escpos);
       expect(
         result.diagnostics.where((d) => d.code == 'malformed'),
         isEmpty,
@@ -266,7 +272,8 @@ PRINT 1
 
     test('ESC/POS non-ASCII reported as unsupported_encoding', () {
       final data = Uint8List.fromList([0x1B, 0x40, 0xA0, 0x1B, 0x40]);
-      final result = previewFromBytes(data, protocol: PreviewByteProtocol.escpos);
+      final result =
+          previewFromBytes(data, protocol: PreviewByteProtocol.escpos);
       expect(
         result.diagnostics.any((d) => d.code == 'unsupported_encoding'),
         isTrue,
@@ -288,7 +295,8 @@ PRINT 1
         0x00,
         0x01,
       ]);
-      final result = previewFromBytes(data, protocol: PreviewByteProtocol.escpos);
+      final result =
+          previewFromBytes(data, protocol: PreviewByteProtocol.escpos);
       expect(result.fidelity, PreviewFidelity.failed);
       expect(result.scene, isNull);
       expect(result.diagnostics.any((d) => d.code == 'framing_error'), isTrue);
@@ -306,7 +314,8 @@ PRINT 1
 
     test('approximated width prevents Complete fidelity on ESC/POS ASCII', () {
       final data = Uint8List.fromList([0x1B, 0x40, ...latin1.encode('Hi')]);
-      final result = previewFromBytes(data, protocol: PreviewByteProtocol.escpos);
+      final result =
+          previewFromBytes(data, protocol: PreviewByteProtocol.escpos);
       expect(result.fidelity, PreviewFidelity.partial);
     });
   });

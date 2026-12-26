@@ -158,7 +158,8 @@ class LabelBuilder {
   LabelBuilder space(int amount) {
     _requireSequential('space()');
     if (amount < 0) {
-      throw InvalidConfigError('space amount must be non-negative, got $amount');
+      throw InvalidConfigError(
+          'space amount must be non-negative, got $amount');
     }
     _currentY += amount;
     return this;

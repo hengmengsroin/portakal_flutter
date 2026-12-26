@@ -13,7 +13,7 @@ Supports **ESC/POS, TSC (TSPL2), ZPL II, EPL2, CPCL, DPL, IPL, SBPL, and Star PR
 - **1-Bit Bitmap & Dithering Pipeline** (Floyd-Steinberg, Atkinson, Ordered Bayer, Threshold).
 - **Transport Contracts & Resilient Retry Helpers** (`PrinterTransport`, `chunkedWrite`, `writeWithRetry`).
 - **9 Diagnostic Parsers & Pure-Dart SVG Preview Generator** (`renderPreview`, `renderPreviewScene`).
-- **Preview-from-bytes (PREVIEW-02)** — `previewFromBytes(Uint8List)` bridges TSC / CPCL / ESC/POS parsers to `PreviewScene` with explicit diagnostics (simulated output).
+- **Preview from bytes** — `previewFromBytes(Uint8List)` bridges TSC/TSPL, CPCL, and ESC/POS byte streams to `PreviewScene` (including bitmap, 1D barcode, and QR code rendering) with structured diagnostics (simulated output).
 
 ---
 

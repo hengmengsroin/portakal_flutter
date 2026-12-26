@@ -3,9 +3,14 @@ import 'package:portakal_core/portakal_core.dart';
 import 'package:test/test.dart';
 
 void main() {
-  group('BarcodeSymbology & BarcodeOptions.typed Convenience API (Slice 5C Correctness)', () {
-    test('A. Universal BarcodeSymbology enum contains verified universal symbologies (code128 and code39)', () {
-      expect(BarcodeSymbology.values, equals([BarcodeSymbology.code128, BarcodeSymbology.code39]));
+  group(
+      'BarcodeSymbology & BarcodeOptions.typed Convenience API (Slice 5C Correctness)',
+      () {
+    test(
+        'A. Universal BarcodeSymbology enum contains verified universal symbologies (code128 and code39)',
+        () {
+      expect(BarcodeSymbology.values,
+          equals([BarcodeSymbology.code128, BarcodeSymbology.code39]));
       expect(BarcodeSymbology.code128.identifier, equals('128'));
       expect(BarcodeSymbology.code39.identifier, equals('39'));
     });
@@ -64,7 +69,8 @@ void main() {
       expect(typed.alignment, equals(legacy.alignment));
     });
 
-    test('D. Legacy BarcodeOptions constructor remains const-constructible', () {
+    test('D. Legacy BarcodeOptions constructor remains const-constructible',
+        () {
       const opt1 = BarcodeOptions(
         x: 10,
         y: 20,
@@ -81,65 +87,115 @@ void main() {
       expect(identical(opt1, opt2), isTrue);
     });
 
-    test('E. Cross-protocol byte equivalence for BOTH code128 and code39 across all 9 protocols', () {
+    test(
+        'E. Cross-protocol byte equivalence for BOTH code128 and code39 across all 9 protocols',
+        () {
       const config = LabelConfig(width: 80, height: 50);
 
       for (final sym in BarcodeSymbology.values) {
         final legacyJob = (label(config)
-              ..barcode('ITEM1234', BarcodeOptions(x: 10, y: 20, type: sym.identifier, height: 40, readable: 1)))
+              ..barcode(
+                  'ITEM1234',
+                  BarcodeOptions(
+                      x: 10,
+                      y: 20,
+                      type: sym.identifier,
+                      height: 40,
+                      readable: 1)))
             .resolve();
         final typedJob = (label(config)
-              ..barcode('ITEM1234', BarcodeOptions.typed(x: 10, y: 20, symbology: sym, height: 40, readable: 1)))
+              ..barcode(
+                  'ITEM1234',
+                  BarcodeOptions.typed(
+                      x: 10, y: 20, symbology: sym, height: 40, readable: 1)))
             .resolve();
 
         // 1. TSC
-        expect(tsc.compileResolved(typedJob), equals(tsc.compileResolved(legacyJob)));
+        expect(tsc.compileResolved(typedJob),
+            equals(tsc.compileResolved(legacyJob)));
         // 2. ZPL
-        expect(zpl.compileResolved(typedJob), equals(zpl.compileResolved(legacyJob)));
+        expect(zpl.compileResolved(typedJob),
+            equals(zpl.compileResolved(legacyJob)));
         // 3. EPL
-        expect(epl.compileResolved(typedJob), equals(epl.compileResolved(legacyJob)));
+        expect(epl.compileResolved(typedJob),
+            equals(epl.compileResolved(legacyJob)));
         // 4. ESC/POS
         expect(compileToESCPOS(typedJob), equals(compileToESCPOS(legacyJob)));
         // 5. CPCL
-        expect(cpcl.compileResolved(typedJob), equals(cpcl.compileResolved(legacyJob)));
+        expect(cpcl.compileResolved(typedJob),
+            equals(cpcl.compileResolved(legacyJob)));
         // 6. DPL
-        expect(dpl.compileResolved(typedJob), equals(dpl.compileResolved(legacyJob)));
+        expect(dpl.compileResolved(typedJob),
+            equals(dpl.compileResolved(legacyJob)));
         // 7. IPL (Both code128 and code39 tested)
-        expect(ipl.compileResolved(typedJob), equals(ipl.compileResolved(legacyJob)));
+        expect(ipl.compileResolved(typedJob),
+            equals(ipl.compileResolved(legacyJob)));
         // 8. SBPL
-        expect(sbpl.compileResolved(typedJob), equals(sbpl.compileResolved(legacyJob)));
+        expect(sbpl.compileResolved(typedJob),
+            equals(sbpl.compileResolved(legacyJob)));
         // 9. Star PRNT
-        expect(compileToStarPRNT(typedJob), equals(compileToStarPRNT(legacyJob)));
+        expect(
+            compileToStarPRNT(typedJob), equals(compileToStarPRNT(legacyJob)));
       }
     });
 
-    test('F. Same-payload IPL semantic difference proof: Code 128 emits c6 and Code 39 emits c0', () {
+    test(
+        'F. Same-payload IPL semantic difference proof: Code 128 emits c6 and Code 39 emits c0',
+        () {
       const config = LabelConfig(width: 80, height: 50);
       const payload = 'PORTAKAL123';
 
       final job128 = (label(config)
-            ..barcode(payload, BarcodeOptions.typed(x: 10, y: 20, symbology: BarcodeSymbology.code128, height: 40)))
+            ..barcode(
+                payload,
+                BarcodeOptions.typed(
+                    x: 10,
+                    y: 20,
+                    symbology: BarcodeSymbology.code128,
+                    height: 40)))
           .resolve();
       final job39 = (label(config)
-            ..barcode(payload, BarcodeOptions.typed(x: 10, y: 20, symbology: BarcodeSymbology.code39, height: 40)))
+            ..barcode(
+                payload,
+                BarcodeOptions.typed(
+                    x: 10,
+                    y: 20,
+                    symbology: BarcodeSymbology.code39,
+                    height: 40)))
           .resolve();
 
       final ipl128 = latin1.decode(ipl.compileResolved(job128));
       final ipl39 = latin1.decode(ipl.compileResolved(job39));
 
       expect(ipl128, isNot(equals(ipl39)));
-      expect(ipl128, contains('\x02B1;o0;f0;c6;h40;w2;d0,20;\x03\n\x02PORTAKAL123\x03\n'));
-      expect(ipl39, contains('\x02B1;o0;f0;c0;h40;w2;d0,20;\x03\n\x02PORTAKAL123\x03\n'));
+      expect(ipl128,
+          contains('\x02B1;o0;f0;c6;h40;w2;d0,20;\x03\n\x02PORTAKAL123\x03\n'));
+      expect(ipl39,
+          contains('\x02B1;o0;f0;c0;h40;w2;d0,20;\x03\n\x02PORTAKAL123\x03\n'));
     });
 
-    test('G. Semantic identity proof: Authentic protocol-specific selectors across all 9 protocols', () {
+    test(
+        'G. Semantic identity proof: Authentic protocol-specific selectors across all 9 protocols',
+        () {
       const config = LabelConfig(width: 80, height: 50);
 
       final job128 = (label(config)
-            ..barcode('TESTDATA', BarcodeOptions.typed(x: 10, y: 20, symbology: BarcodeSymbology.code128, height: 40)))
+            ..barcode(
+                'TESTDATA',
+                BarcodeOptions.typed(
+                    x: 10,
+                    y: 20,
+                    symbology: BarcodeSymbology.code128,
+                    height: 40)))
           .resolve();
       final job39 = (label(config)
-            ..barcode('TESTDATA', BarcodeOptions.typed(x: 10, y: 20, symbology: BarcodeSymbology.code39, height: 40)))
+            ..barcode(
+                'TESTDATA',
+                BarcodeOptions.typed(
+                    x: 10,
+                    y: 20,
+                    symbology: BarcodeSymbology.code39,
+                    height: 40)))
           .resolve();
 
       // 1. TSC: "128" vs "39"
@@ -159,7 +215,8 @@ void main() {
       expect(compileToESCPOS(job39), containsAllInOrder([0x1D, 0x6B, 69]));
 
       // 5. CPCL: BARCODE 128 vs BARCODE 39
-      expect(ascii.decode(cpcl.compileResolved(job128)), contains('BARCODE 128'));
+      expect(
+          ascii.decode(cpcl.compileResolved(job128)), contains('BARCODE 128'));
       expect(ascii.decode(cpcl.compileResolved(job39)), contains('BARCODE 39'));
 
       // 6. DPL: '1E' (Code128) vs '1A' (Code39)
@@ -185,7 +242,9 @@ void main() {
       expect(IplBarcodeType.qrCode.code, equals(21));
     });
 
-    test('I. Arbitrary legacy string escape hatch preserves c0 on IPL and remains functional', () {
+    test(
+        'I. Arbitrary legacy string escape hatch preserves c0 on IPL and remains functional',
+        () {
       const ean13Options = BarcodeOptions(
         x: 10,
         y: 20,
@@ -195,21 +254,30 @@ void main() {
       expect(ean13Options.type, equals('EAN13'));
 
       const config = LabelConfig(width: 80, height: 50);
-      final ean13Job = (label(config)..barcode('1234567890128', ean13Options)).resolve();
+      final ean13Job =
+          (label(config)..barcode('1234567890128', ean13Options)).resolve();
       final iplEan13 = latin1.decode(ipl.compileResolved(ean13Job));
       // Preserves historical fallback c0 for arbitrary strings
       expect(iplEan13, contains('c0;'));
     });
 
-    test('J. PreviewScene produces identical visual layout for typed vs legacy', () {
+    test('J. PreviewScene produces identical visual layout for typed vs legacy',
+        () {
       const config = LabelConfig(width: 80, height: 50);
 
       final legacyJob = (label(config)
-            ..barcode('ITEM1234', const BarcodeOptions(x: 10, y: 10, type: '128', height: 40)))
+            ..barcode('ITEM1234',
+                const BarcodeOptions(x: 10, y: 10, type: '128', height: 40)))
           .resolve();
 
       final typedJob = (label(config)
-            ..barcode('ITEM1234', BarcodeOptions.typed(x: 10, y: 10, symbology: BarcodeSymbology.code128, height: 40)))
+            ..barcode(
+                'ITEM1234',
+                BarcodeOptions.typed(
+                    x: 10,
+                    y: 10,
+                    symbology: BarcodeSymbology.code128,
+                    height: 40)))
           .resolve();
 
       final legacySvg = renderPreview(legacyJob);

@@ -27,7 +27,8 @@ void main() {
         parsed.commands.where((c) => c.cmd == 'TEXT').length,
         equals(1),
       );
-      expect(parsed.commands.where((c) => c.cmd == 'BITMAP').single.bitmapPayload,
+      expect(
+          parsed.commands.where((c) => c.cmd == 'BITMAP').single.bitmapPayload,
           equals(payload));
     });
 
@@ -77,7 +78,8 @@ void main() {
     });
 
     test('malformed header breaks before fifth comma', () {
-      final data = ascii.encode('SIZE 40 mm,30 mm\r\nBITMAP 0,0,1\r\nPRINT 1\r\n');
+      final data =
+          ascii.encode('SIZE 40 mm,30 mm\r\nBITMAP 0,0,1\r\nPRINT 1\r\n');
       final parsed = parseTSPLFromBytes(data);
       expect(parsed.unrecoverableFramingError, isTrue);
       expect(parsed.commands.where((c) => c.cmd == 'PRINT'), isEmpty);
@@ -133,7 +135,9 @@ void main() {
       );
       expect(preview.scene, isNotNull);
       expect(
-        preview.scene!.items.whereType<PreviewTextItem>().any((t) => t.text.contains('Tail')),
+        preview.scene!.items
+            .whereType<PreviewTextItem>()
+            .any((t) => t.text.contains('Tail')),
         isTrue,
       );
       expect(preview.fidelity, isNot(PreviewFidelity.failed));

@@ -3,7 +3,8 @@ import 'package:portakal_core/portakal_core.dart';
 
 void main() {
   group('Legacy label() builder compatibility', () {
-    test('label() creates un-positioned TextElement with null x/y by default', () {
+    test('label() creates un-positioned TextElement with null x/y by default',
+        () {
       final b = label(const LabelConfig(width: 80, height: 40));
       b.text('Header');
       b.text('Subheader', const TextOptions(size: 2, bold: true));
@@ -24,7 +25,9 @@ void main() {
       expect(el2.options.bold, isTrue);
     });
 
-    test('calling sequential helpers on legacy label() throws InvalidConfigError', () {
+    test(
+        'calling sequential helpers on legacy label() throws InvalidConfigError',
+        () {
       final b = label(const LabelConfig(width: 80, height: 40));
 
       expect(() => b.space(10), throwsA(isA<InvalidConfigError>()));
@@ -55,7 +58,8 @@ void main() {
       expect(el.options.y, equals(toDots(2.5, Unit.mm, 203)));
     });
 
-    test('initializes with custom dpi and explicit margin/lineAdvance in dots', () {
+    test('initializes with custom dpi and explicit margin/lineAdvance in dots',
+        () {
       final b = sequentialLabel(
         const LabelConfig(width: 100, height: 50, dpi: 300),
         margin: 30,
@@ -98,7 +102,8 @@ void main() {
       );
     });
 
-    test('throws InvalidConfigError when label width minus 2*margin is <= 0', () {
+    test('throws InvalidConfigError when label width minus 2*margin is <= 0',
+        () {
       // 10mm @ 203 DPI = 80 dots. 2 * 50 = 100 dots > 80 dots.
       expect(
         () => sequentialLabel(
@@ -191,7 +196,9 @@ void main() {
       expect(el2.options.y, equals(50)); // exactly 20 + 30
     });
 
-    test('exact coordinate text acts as escape hatch without advancing sequential Y', () {
+    test(
+        'exact coordinate text acts as escape hatch without advancing sequential Y',
+        () {
       final b = sequentialLabel(
         const LabelConfig(width: 80, height: 40),
         margin: 20,
@@ -271,7 +278,8 @@ void main() {
   });
 
   group('divider() helper', () {
-    test('emits DividerElement spanning sequential content area and advances Y', () {
+    test('emits DividerElement spanning sequential content area and advances Y',
+        () {
       final b = sequentialLabel(
         const LabelConfig(width: 80, height: 40),
         margin: 20,
@@ -333,7 +341,8 @@ void main() {
   });
 
   group('row() and rowCells() helpers', () {
-    test('row() creates single RowElement with default 3:1 flex allocation', () {
+    test('row() creates single RowElement with default 3:1 flex allocation',
+        () {
       final b = sequentialLabel(
         const LabelConfig(width: 80, height: 40),
         margin: 20,
@@ -404,7 +413,9 @@ void main() {
       expect((resolved2.elements[1] as TextElement).options.y, equals(20 + 45));
     });
 
-    test('rowCells() preserves empty text cells for structural column positioning', () {
+    test(
+        'rowCells() preserves empty text cells for structural column positioning',
+        () {
       final b = sequentialLabel(const LabelConfig(width: 80, height: 40));
       b.rowCells(
         children: [

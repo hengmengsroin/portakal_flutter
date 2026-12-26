@@ -1,3 +1,11 @@
+## 1.3.0
+
+Companion Flutter package release for Portakal 1.3 byte-stream preview support.
+
+### Added
+- Re-exported `portakal_core` 1.3.0 byte-stream preview APIs (`previewFromBytes`, `parseTSPLFromBytes`, `parseCPCLFromBytes`) with TSPL and ESC/POS bitmap, 1D barcode, and QR code preview support.
+- Updated dependency constraint to `portakal_core: ^1.3.0`.
+
 ## 1.2.1
 
 ### Documentation & Attribution

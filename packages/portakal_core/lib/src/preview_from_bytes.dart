@@ -53,9 +53,8 @@ class PreviewDiagnostic {
   });
 
   @override
-  String toString() => command != null
-      ? '[$code] $command: $message'
-      : '[$code] $message';
+  String toString() =>
+      command != null ? '[$code] $command: $message' : '[$code] $message';
 }
 
 /// Result of [previewFromBytes].
@@ -136,8 +135,7 @@ PreviewFromBytesResult previewFromBytes(
       diagnostics.add(
         const PreviewDiagnostic(
           code: 'unknown_protocol',
-          message:
-              'Could not detect TSC, CPCL, or ESC/POS from stream header.',
+          message: 'Could not detect TSC, CPCL, or ESC/POS from stream header.',
         ),
       );
       return _failedResult(diagnostics);
@@ -201,8 +199,8 @@ PreviewFromBytesResult _failedResult(
 }
 
 int _skipLeadingLineEndings(Uint8List data, int offset) {
-  while (offset < data.length &&
-      (data[offset] == 0x0A || data[offset] == 0x0D)) {
+  while (
+      offset < data.length && (data[offset] == 0x0A || data[offset] == 0x0D)) {
     offset++;
   }
   return offset;
@@ -233,7 +231,8 @@ Set<PreviewByteProtocol> _detectProtocols(Uint8List data) {
     return found;
   }
 
-  final firstLine = latin1.decode(data.sublist(i, _firstLineEnd(data, i))).trim();
+  final firstLine =
+      latin1.decode(data.sublist(i, _firstLineEnd(data, i))).trim();
   if (firstLine.toUpperCase().startsWith('SIZE ')) {
     found.add(PreviewByteProtocol.tsc);
   }
@@ -269,7 +268,8 @@ PreviewFromBytesResult _previewTsc(
     dpi: dpi,
   );
   final scene = PreviewScene.fromResolved(job, languageName: 'TSC');
-  final fidelity = _fidelityFromDiagnostics(diagnostics, parsed.elements.isEmpty);
+  final fidelity =
+      _fidelityFromDiagnostics(diagnostics, parsed.elements.isEmpty);
 
   return PreviewFromBytesResult(
     protocol: protocol,
@@ -321,7 +321,8 @@ PreviewFromBytesResult _previewCpcl(
     dpi: dpi,
   );
   final scene = PreviewScene.fromResolved(job, languageName: 'CPCL');
-  final fidelity = _fidelityFromDiagnostics(diagnostics, parsed.elements.isEmpty);
+  final fidelity =
+      _fidelityFromDiagnostics(diagnostics, parsed.elements.isEmpty);
 
   return PreviewFromBytesResult(
     protocol: protocol,
@@ -354,8 +355,7 @@ PreviewFromBytesResult _previewEscpos(
   diagnostics.add(
     PreviewDiagnostic(
       code: 'approximated',
-      message:
-          'ESC/POS stream has no label SIZE; canvas width uses '
+      message: 'ESC/POS stream has no label SIZE; canvas width uses '
           '${receiptWidthMm}mm → $width dots (simulated preview layout).',
     ),
   );
@@ -367,7 +367,8 @@ PreviewFromBytesResult _previewEscpos(
     dpi: dpi,
   );
   final scene = PreviewScene.fromResolved(job, languageName: 'ESC/POS');
-  final fidelity = _fidelityFromDiagnostics(diagnostics, parsed.elements.isEmpty);
+  final fidelity =
+      _fidelityFromDiagnostics(diagnostics, parsed.elements.isEmpty);
 
   return PreviewFromBytesResult(
     protocol: protocol,
@@ -458,9 +459,8 @@ PreviewDiagnostic _tsplStreamWarningDiagnostic(String message) {
 PreviewDiagnostic _cpclStreamWarningDiagnostic(String message) {
   if (message.startsWith('unrecoverable:')) {
     final body = message.substring('unrecoverable:'.length).trim();
-    final command = body.toUpperCase().startsWith('VGRAPHIC')
-        ? 'VGRAPHIC'
-        : 'CG';
+    final command =
+        body.toUpperCase().startsWith('VGRAPHIC') ? 'VGRAPHIC' : 'CG';
     return PreviewDiagnostic(
       code: 'framing_error',
       message: body,
@@ -659,7 +659,8 @@ void _appendTsplCommandDiagnostics(
   }
 }
 
-void _appendCpclLineDiagnostics(String code, List<PreviewDiagnostic> diagnostics) {
+void _appendCpclLineDiagnostics(
+    String code, List<PreviewDiagnostic> diagnostics) {
   final lines = code.split(RegExp(r'\r?\n'));
   for (var i = 0; i < lines.length; i++) {
     final line = lines[i].trim();
@@ -713,7 +714,8 @@ void _mapEscposParserWarnings(
         command = 'GS v 0';
       }
       diagnostics.add(
-        PreviewDiagnostic(code: 'framing_error', message: body, command: command),
+        PreviewDiagnostic(
+            code: 'framing_error', message: body, command: command),
       );
       continue;
     }

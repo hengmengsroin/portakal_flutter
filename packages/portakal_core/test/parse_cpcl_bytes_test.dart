@@ -18,7 +18,8 @@ void main() {
       expect(parsed.elements, isEmpty);
       expect(parsed.scannedText, isNot(contains('Hello')));
 
-      final preview = previewFromBytes(data, protocol: PreviewByteProtocol.cpcl);
+      final preview =
+          previewFromBytes(data, protocol: PreviewByteProtocol.cpcl);
       expect(preview.fidelity, PreviewFidelity.failed);
       expect(preview.scene, isNull);
     });
@@ -28,7 +29,8 @@ void main() {
       final parsed = parseCPCLFromBytes(data);
       expect(parsed.unrecoverableFramingError, isTrue);
 
-      final preview = previewFromBytes(data, protocol: PreviewByteProtocol.cpcl);
+      final preview =
+          previewFromBytes(data, protocol: PreviewByteProtocol.cpcl);
       expect(
         preview.diagnostics.any((d) => d.code == 'framing_error'),
         isTrue,

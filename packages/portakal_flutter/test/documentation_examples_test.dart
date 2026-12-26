@@ -8,8 +8,10 @@ void main() {
     test('1. README Quick Start Snippet', () {
       // 1. Build a label layout
       final builder = label(const LabelConfig(width: 40, height: 30))
-        ..text('Product A1', const TextOptions(x: 20, y: 20, size: 2, bold: true))
-        ..qrcode('https://example.com/a1', const QRCodeOptions(x: 20, y: 70, cellWidth: 3));
+        ..text(
+            'Product A1', const TextOptions(x: 20, y: 20, size: 2, bold: true))
+        ..qrcode('https://example.com/a1',
+            const QRCodeOptions(x: 20, y: 70, cellWidth: 3));
 
       // 2. Resolve into an immutable print job
       final ResolvedLabel job = builder.resolve();
@@ -36,13 +38,18 @@ void main() {
       expect(previewBytes, isNotEmpty);
     });
 
-    testWidgets('3. Preview-Before-Print Flutter Screen Widget', (WidgetTester tester) async {
+    testWidgets('3. Preview-Before-Print Flutter Screen Widget',
+        (WidgetTester tester) async {
       final builder = label(const LabelConfig(width: 80, height: 60))
-        ..text('EXPRESS DELIVERY', const TextOptions(x: 20, y: 20, size: 2, bold: true))
+        ..text('EXPRESS DELIVERY',
+            const TextOptions(x: 20, y: 20, size: 2, bold: true))
         ..line(const LineOptions(x1: 20, y1: 50, x2: 600, y2: 50, thickness: 2))
-        ..barcode('TRACK-998877', const BarcodeOptions(x: 20, y: 70, type: '128', height: 60))
-        ..qrcode('https://track.example.com/998877', const QRCodeOptions(x: 20, y: 160, cellWidth: 4))
-        ..box(const BoxOptions(x: 10, y: 10, width: 620, height: 460, thickness: 2));
+        ..barcode('TRACK-998877',
+            const BarcodeOptions(x: 20, y: 70, type: '128', height: 60))
+        ..qrcode('https://track.example.com/998877',
+            const QRCodeOptions(x: 20, y: 160, cellWidth: 4))
+        ..box(const BoxOptions(
+            x: 10, y: 10, width: 620, height: 460, thickness: 2));
 
       final ResolvedLabel job = builder.resolve();
 
@@ -73,7 +80,8 @@ void main() {
       await tester.pump();
     });
 
-    testWidgets('4. ReceiptColumn formatting with Flutter Column collision shielding', (
+    testWidgets(
+        '4. ReceiptColumn formatting with Flutter Column collision shielding', (
       WidgetTester tester,
     ) async {
       final receiptRow = formatRow(
@@ -133,8 +141,8 @@ void main() {
 
     test('6. Byte-Safe Contract: Raw bytes written to conceptual sink', () {
       final job = label(const LabelConfig(width: 40, height: 30))
-        .text('DATA', const TextOptions(x: 10, y: 10))
-        .resolve();
+          .text('DATA', const TextOptions(x: 10, y: 10))
+          .resolve();
 
       final Uint8List bytes = tsc.compileResolved(job);
 
@@ -149,7 +157,8 @@ void main() {
     });
 
     test('7. Portakal 1.2 Hybrid Layout & Typed Barcode Workflow', () {
-      final receipt = sequentialLabel(const LabelConfig(width: 80, height: 80, unit: Unit.mm))
+      final receipt = sequentialLabel(
+          const LabelConfig(width: 80, height: 80, unit: Unit.mm))
         ..text('PORTAKAL CAFE', const TextOptions(size: 2, bold: true))
         ..divider()
         ..row('Iced Latte', r'$2.50')

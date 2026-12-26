@@ -1,31 +1,22 @@
-## 1.2.3
-
-### Added (PREVIEW-03)
-- **TSPL preview mapping** — `BITMAP` inline payloads (byte-safe framing from PREVIEW-02) decode to `ImageElement` / `PreviewBitmapItem`; `BARCODE` and `QRCODE` map to encoder-backed preview items.
-- **ESC/POS preview** — `GS v 0` raster and `GS k` 1D barcodes (common symbologies) render in receipt-layout preview.
-- **Diagnostics** — `unsupported_symbology`, `unsupported_compositing` (BITMAP OR/XOR modes, GS v 0 non-normal modes); `unsupported_visual` removed for commands that are actually rendered.
-
-## 1.2.2
+## 1.3.0
 
 ### Added
 - **`previewFromBytes`** — Public API to build a `PreviewScene` from TSC/TSPL, CPCL, or ESC/POS `Uint8List` streams with protocol auto-detect or explicit override, fidelity classification, and structured diagnostics (simulated preview; not hardware-verified).
 - **`parseTSPLFromBytes` / `parseCPCLFromBytes`** — Latin-1 byte entry points; TSPL path consumes raw `BITMAP` payloads without misaligned command parsing.
+- **TSPL preview mapping** — `BITMAP` inline payloads decode to `ImageElement` / `PreviewBitmapItem`; `BARCODE` and `QRCODE` map to encoder-backed preview items.
+- **ESC/POS preview** — `GS v 0` raster and `GS k` 1D barcodes (common symbologies) render in receipt-layout preview.
+- **Diagnostics** — Added `unsupported_symbology` and `unsupported_compositing` (BITMAP OR/XOR modes, GS v 0 non-normal modes); `unsupported_visual` removed for commands that are actually rendered.
 
-### Fixed (PREVIEW-02C)
-- **CPCL binary graphics** — `CG`/`VGRAPHIC` halt parsing with `framing_error` (no speculative payload skip; full framing in PREVIEW-05).
-- **ESC/POS** — Truncated/incomplete `GS k` / `GS v 0` are unrecoverable (`Failed`, empty elements, `scene: null`).
-
-### Fixed (PREVIEW-02B)
+### Fixed
+- **TSPL `BITMAP` framing** — Payload begins after the fifth header comma (inline binary); no newline scan inside payload.
+- **CPCL binary graphics** — `CG`/`VGRAPHIC` halt parsing with `framing_error` rather than speculatively skipping payloads.
+- **ESC/POS framing** — Truncated/incomplete `GS k` / `GS v 0` are unrecoverable (`Failed`, empty elements, `scene: null`); parse loop breaks cleanly on fatal framing.
 - **Unrecoverable framing** — Invalid/truncated TSPL `BITMAP` and CPCL `CG`/`VGRAPHIC` boundaries yield `framing_error`, `Failed` fidelity, and `scene: null` (no mis-synced command parse).
 - **Protocol detect** — Header-only TSC/CPCL/ESC/POS detection; ignores `ESC @` signatures inside binary payloads.
-- **CPCL** — Single parser supplies `scannedText` and graphic boundaries (removed duplicate line scan in preview).
-
-### Fixed (PREVIEW-02A)
-- **TSPL `BITMAP` framing** — Payload begins after the fifth header comma (inline binary); no newline scan inside payload.
-- **Fidelity** — `approximated`, `unapplied_state`, `limitation`, and `unsupported_encoding` no longer classify as `complete`.
-- **TSPL state** — `DIRECTION`, `REFERENCE`, `SHIFT`, `CODEPAGE`, `CLS` emit `unapplied_state`; multiple `PRINT` emits `limitation`.
-- **ESC/POS** — Parser-owned warnings replace duplicate byte scanner; non-ASCII bytes reported as `unsupported_encoding`.
-- **CPCL** — `CG` / `VGRAPHIC` binary payloads consumed safely after header lines.
+- **Fidelity classification** — `approximated`, `unapplied_state`, `limitation`, and `unsupported_encoding` no longer classify as `complete`.
+- **TSPL state diagnostics** — `DIRECTION`, `REFERENCE`, `SHIFT`, `CODEPAGE`, `CLS` emit `unapplied_state`; multiple `PRINT` emits `limitation`.
+- **ESC/POS diagnostics** — Parser-owned warnings replace duplicate byte scanner; non-ASCII bytes reported as `unsupported_encoding`.
+- **CPCL single-pass parsing** — Single parser supplies `scannedText` and graphic boundaries (removed duplicate line scan in preview).
 
 ## 1.2.1
 

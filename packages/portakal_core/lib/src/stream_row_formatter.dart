@@ -231,8 +231,7 @@ class StreamRowFormatter {
     }
 
     final baseChars = resolveBaseCharsPerLine(label, charsPerLine);
-    final marginSpaces =
-        (divider.startX * baseChars / label.widthDots).floor();
+    final marginSpaces = (divider.startX * baseChars / label.widthDots).floor();
     final dividerChars =
         max(1, (divider.width * baseChars / label.widthDots).floor());
 

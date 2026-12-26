@@ -202,9 +202,8 @@ TSPLParseResult parseTSPLFromBytes(Uint8List data) {
     }
 
     final lineStart = offset;
-    while (offset < data.length &&
-        data[offset] != 0x0A &&
-        data[offset] != 0x0D) {
+    while (
+        offset < data.length && data[offset] != 0x0A && data[offset] != 0x0D) {
       offset++;
     }
     if (offset == lineStart) {
@@ -262,7 +261,8 @@ TSPLParseResult _mergeTsplBitmapPayloads(
 }
 
 int _skipTsplLineEndings(Uint8List data, int offset) {
-  while (offset < data.length && (data[offset] == 0x0A || data[offset] == 0x0D)) {
+  while (
+      offset < data.length && (data[offset] == 0x0A || data[offset] == 0x0D)) {
     offset++;
   }
   return offset;
@@ -273,7 +273,7 @@ int _tsplBitmapTokenAt(Uint8List data, int offset) {
     offset++;
   }
   if (_bytesMatchAtIgnoreCase(data, offset, 'BITMAP')) {
-  final after = offset + 'BITMAP'.length;
+    final after = offset + 'BITMAP'.length;
     if (after >= data.length) return offset;
     final next = data[after];
     if (next == 0x20 || next == 0x2C) return offset;
@@ -344,7 +344,8 @@ _TsplBitmapConsume _consumeTsplBitmapAt(
     headerLatin1 = headerLatin1.substring(0, headerLatin1.length - 1);
   }
   final spaceIdx = headerLatin1.indexOf(' ');
-  final params = spaceIdx >= 0 ? headerLatin1.substring(spaceIdx + 1).trim() : '';
+  final params =
+      spaceIdx >= 0 ? headerLatin1.substring(spaceIdx + 1).trim() : '';
   final cmd = _parseBitmap(params);
   if (cmd.raw != null) {
     warnings.add(
@@ -384,7 +385,8 @@ _TsplBitmapConsume _consumeTsplBitmapAt(
 
   textOut.writeln('BITMAP $params');
   if (payloadBytes > 0) {
-  payloadOut.add(Uint8List.sublistView(data, payloadStart, payloadStart + payloadBytes));
+    payloadOut.add(
+        Uint8List.sublistView(data, payloadStart, payloadStart + payloadBytes));
     i = payloadStart + payloadBytes;
   }
 
@@ -1058,7 +1060,8 @@ List<LabelElement> tsplCommandsToPreviewElements(List<TSPLCommand> commands) {
 }
 
 /// Notes for diagnostics (unsupported symbology, compositing modes, etc.).
-List<TsplPreviewMappingNote> tsplPreviewMappingNotes(List<TSPLCommand> commands) {
+List<TsplPreviewMappingNote> tsplPreviewMappingNotes(
+    List<TSPLCommand> commands) {
   final notes = <TsplPreviewMappingNote>[];
   for (final cmd in commands) {
     notes.addAll(_notesForTsplPreviewCommand(cmd));
@@ -1166,7 +1169,8 @@ List<TsplPreviewMappingNote> _notesForTsplPreviewCommand(TSPLCommand cmd) {
           const TsplPreviewMappingNote(
             code: 'malformed',
             command: 'BARCODE',
-            message: 'BARCODE command could not be parsed; not shown in preview.',
+            message:
+                'BARCODE command could not be parsed; not shown in preview.',
           ),
         ];
       }

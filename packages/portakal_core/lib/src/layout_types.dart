@@ -355,7 +355,8 @@ class LayoutGeometry {
     }
 
     if (totalFlexCount > 0 && totalFlex <= 0) {
-      throw const InvalidConfigError('Total flex weight must be greater than 0');
+      throw const InvalidConfigError(
+          'Total flex weight must be greater than 0');
     }
 
     final result = <({int x, int width})>[];

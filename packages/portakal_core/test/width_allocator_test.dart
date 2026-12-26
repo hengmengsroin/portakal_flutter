@@ -63,7 +63,8 @@ void main() {
       expect(result[1], equals((x: 125, width: 200)));
     });
 
-    test('mixed fixed and flex columns calculate correct positions and widths', () {
+    test('mixed fixed and flex columns calculate correct positions and widths',
+        () {
       final result = LayoutGeometry.allocateColumns(
         startX: 20,
         availableWidth: 600,
@@ -86,7 +87,9 @@ void main() {
       expect(252 + 80 + 252 + 16, equals(600));
     });
 
-    test('last flex column receives remainder when fixed column appears in middle', () {
+    test(
+        'last flex column receives remainder when fixed column appears in middle',
+        () {
       final result = LayoutGeometry.allocateColumns(
         startX: 0,
         availableWidth: 101,
@@ -109,7 +112,9 @@ void main() {
       expect(result[0].width + result[1].width + result[2].width, equals(101));
     });
 
-    test('last flex column receives remainder when fixed column appears at the end', () {
+    test(
+        'last flex column receives remainder when fixed column appears at the end',
+        () {
       final result = LayoutGeometry.allocateColumns(
         startX: 0,
         availableWidth: 100,
@@ -217,7 +222,8 @@ void main() {
         );
       });
 
-      test('throws InvalidConfigError when total gaps exceed availableWidth', () {
+      test('throws InvalidConfigError when total gaps exceed availableWidth',
+          () {
         expect(
           () => LayoutGeometry.allocateColumns(
             startX: 0,
@@ -233,7 +239,8 @@ void main() {
         );
       });
 
-      test('throws InvalidConfigError when fixed widths exceed availableWidth', () {
+      test('throws InvalidConfigError when fixed widths exceed availableWidth',
+          () {
         expect(
           () => LayoutGeometry.allocateColumns(
             startX: 0,

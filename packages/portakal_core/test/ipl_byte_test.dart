@@ -297,11 +297,11 @@ void main() {
       );
 
       // Verify Code 39 emits c0
-      final code39Builder = label(const LabelConfig(width: 40, height: 30))
-          .barcode(
-            'CODE39',
-            const BarcodeOptions(x: 10, y: 20, type: '39', height: 40),
-          );
+      final code39Builder =
+          label(const LabelConfig(width: 40, height: 30)).barcode(
+        'CODE39',
+        const BarcodeOptions(x: 10, y: 20, type: '39', height: 40),
+      );
       final code39Output = ipl.compileBytes(code39Builder);
       expect(
         latin1.decode(code39Output),

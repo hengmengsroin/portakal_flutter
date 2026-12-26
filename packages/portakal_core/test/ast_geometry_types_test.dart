@@ -242,7 +242,9 @@ void main() {
       ],
     );
 
-    test('All 9 compilers and PreviewScene successfully process RowElement/DividerElement in Slice 4', () {
+    test(
+        'All 9 compilers and PreviewScene successfully process RowElement/DividerElement in Slice 4',
+        () {
       expect(compileToTSCBytes(testResolvedLabel), isNotEmpty);
       expect(compileToZPLBytes(testResolvedLabel), isNotEmpty);
       expect(compileToEPLBytes(testResolvedLabel), isNotEmpty);

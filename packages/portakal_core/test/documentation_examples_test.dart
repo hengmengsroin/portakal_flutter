@@ -38,10 +38,14 @@ void main() {
     test('1. Pure Dart Quick Start (Preview-Before-Print via SVG & Bytes)', () {
       // 1. Build universal label layout
       final builder = label(const LabelConfig(width: 80, height: 50))
-        ..text('Invoice Item', const TextOptions(x: 10, y: 10, size: 2, bold: true))
-        ..barcode('ITEM-9988', const BarcodeOptions(x: 10, y: 60, type: '128', height: 50))
-        ..qrcode('https://example.com/invoice/9988', const QRCodeOptions(x: 10, y: 130, cellWidth: 3))
-        ..box(const BoxOptions(x: 5, y: 5, width: 620, height: 380, thickness: 2));
+        ..text('Invoice Item',
+            const TextOptions(x: 10, y: 10, size: 2, bold: true))
+        ..barcode('ITEM-9988',
+            const BarcodeOptions(x: 10, y: 60, type: '128', height: 50))
+        ..qrcode('https://example.com/invoice/9988',
+            const QRCodeOptions(x: 10, y: 130, cellWidth: 3))
+        ..box(const BoxOptions(
+            x: 5, y: 5, width: 620, height: 380, thickness: 2));
 
       // 2. Resolve once into canonical logical print job
       final ResolvedLabel job = builder.resolve();
