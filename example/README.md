@@ -83,7 +83,7 @@ Use the lab icon in the gallery header or **Test in Virtual Print Lab** from any
 
 1. Paste hexadecimal byte pairs, import a local binary printer file, or start with the exact compiled template.
 2. Inspect byte count, SHA-256 and the bounded hex preview. Select a known protocol and receipt width fallback.
-3. Review raw-byte reconstruction fidelity and diagnostics. TSC/TSPL, CPCL and ESC/POS are supported in the current byte preview subset; unsupported protocols or graphics are reported honestly. The declared parser DPI is shown, not overridden.
+3. Review raw-byte reconstruction fidelity and diagnostics. TSC/TSPL, CPCL and ESC/POS are supported in the current byte preview subset. ZPL supports the explicit-size single-label raster subset (^GFA hex and comma padding). Other ZPL fields, encodings, and protocols are reported as unsupported rather than reconstructed speculatively. The declared parser DPI is shown, not overridden.
 4. Simulate normal, rejected-before-write and lost-acknowledgement outcomes using Core's actual `writePrintJob` with an in-memory transport. No printer discovery, Bluetooth, USB, network requests or physical output. A lost acknowledgement does not trigger a replay.
 5. Export exact binary bytes or simulated SVG (desktop/web); Copy Hex remains available on mobile. Input is limited to 2 MiB and visual reconstruction is skipped above 256 KiB to keep testing bounded. Unsupported reconstruction does not prevent byte inspection or virtual transmission.
 

@@ -66,9 +66,16 @@ void main() {
     expect(result.writeCalls, 1);
   });
 
+  test('ZPL raster is available through the same virtual lab entry point', () {
+    final job = LabJob(Uint8List.fromList(
+      '^XA^PW8^LL1^LH0,0^FO0,0^GFA,1,1,1,FF^FS^PQ1^XZ'.codeUnits,
+    ));
+    expect(job.inspect(protocol: ExampleProtocol.zpl)?.scene?.items.length, 1);
+  });
+
   test('unsupported raw protocol and oversized preview are not invented', () {
     final job = LabJob(Uint8List.fromList([0x1b, 0x40, 0x41]));
-    expect(job.inspect(protocol: ExampleProtocol.zpl), isNull);
+    expect(job.inspect(protocol: ExampleProtocol.epl), isNull);
     expect(job.inspect(protocol: ExampleProtocol.escpos)?.scene, isNotNull);
     expect(LabJob(Uint8List(maxLabPreviewBytes + 1)).inspect(), isNull);
   });

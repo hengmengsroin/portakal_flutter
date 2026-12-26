@@ -76,7 +76,7 @@ print job. Metadata is scaled to fit its reserved space and omitted when a
 container is too short; an invalid scene size or DPI displays an unavailable
 state instead of crashing the screen.
 
-For already-generated TSC, CPCL, or ESC/POS print bytes, inspect the result
+For already-generated TSC, CPCL, ESC/POS, or supported raster-only ZPL print bytes, inspect the result
 from core before displaying it:
 
 ```dart

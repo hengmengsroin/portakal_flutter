@@ -162,7 +162,7 @@ void main() {
         MaterialApp(
           home: RawPrintLabPage(
             initialBytes: Uint8List.fromList([0x5e, 0x58, 0x41]),
-            initialProtocol: ExampleProtocol.zpl,
+            initialProtocol: ExampleProtocol.epl,
           ),
         ),
       );
