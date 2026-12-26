@@ -91,6 +91,46 @@ Future<List<int>> _samplePixels(
 }
 
 void main() {
+  testWidgets('compact QR quiet zone does not hide adjoining label content',
+      (tester) async {
+    const productId = 'BN000000005360600101P1AL040000000002';
+    final result = previewFromBytes(Uint8List.fromList(
+      'SIZE 40 mm,30 mm\nQRCODE 15,15,L,5,A,0,"$productId"\nPRINT 1\n'
+          .codeUnits,
+    ));
+    final qr = result.scene!.items.whereType<PreviewQrItem>().single;
+    expect(qr.width, 165);
+    final scene = PreviewScene(
+      widthDots: 320,
+      heightDots: 240,
+      dpi: 203,
+      items: [
+        // Paint adjoining content before the QR to detect a white
+        // background that wrongly extends into the next column.
+        const PreviewRectItem(
+          x: 190,
+          y: 20,
+          width: 8,
+          height: 8,
+          thickness: 0,
+          radius: 0,
+          isFilled: true,
+          color: PreviewColor.black,
+        ),
+        qr,
+      ],
+    );
+    await tester.pumpWidget(
+      _host(scene, size: const Size(320, 240), showMeta: false),
+    );
+    expect(await _samplePixels(tester, const [
+      Offset(17, 17), // outer quiet zone remains white
+      Offset(36, 36), // first finder module remains black
+      Offset(192, 22), // adjoining content is not erased
+    ]), [0xffffffff, 0x000000ff, 0x000000ff]);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('contain remains aspect-correct with enlarged metadata text',
       (tester) async {
     await tester.pumpWidget(

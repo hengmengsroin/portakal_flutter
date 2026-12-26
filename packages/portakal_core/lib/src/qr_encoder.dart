@@ -3,7 +3,8 @@ import 'dart:typed_data';
 
 /// Pure Dart standard QR Code matrix generator for preview rendering.
 ///
-/// Supports QR Code Models 1-10 with Byte (8-bit UTF-8) mode and ECC levels L, M, Q, H.
+/// Supports QR Code versions 1–10 in UTF-8 byte mode or compact ASCII
+/// alphanumeric mode, with ECC levels L, M, Q, H.
 class QrCodeMatrix {
   final int size;
   final List<List<bool>> modules;
@@ -19,17 +20,34 @@ class QrCodeMatrix {
 class QrCodeEncoder {
   /// Attempt to encode [content] as a QR Code matrix.
   /// Returns null if payload is empty or exceeds supported version capacity.
-  static QrCodeMatrix? encode(String content, {String ecc = 'M'}) {
+  static QrCodeMatrix? encode(
+    String content, {
+    String ecc = 'M',
+    bool allowAlphanumeric = true,
+  }) {
     if (content.isEmpty) return null;
 
     final dataBytes = Uint8List.fromList(utf8.encode(content));
     final eccLevel = ecc.toUpperCase();
 
-    // Determine minimum version required for Byte mode
-    final version = _findMinimumVersion(dataBytes.length, eccLevel);
-    if (version == null) return null;
-
-    return _generateMatrix(dataBytes, version, eccLevel);
+    // Printer auto-encoding can fit uppercase product/tracking IDs in a
+    // smaller matrix than UTF-8 byte mode. Preserve the previous matrix
+    // whenever the alphanumeric mode does not actually save a version.
+    final byteVersion = _findMinimumVersion(dataBytes.length, eccLevel);
+    if (byteVersion == null) return null;
+    final canUseAlphanumeric = allowAlphanumeric &&
+        dataBytes.every((byte) => _alphanumericAlphabet.contains(
+              String.fromCharCode(byte),
+            ));
+    final alphaVersion = canUseAlphanumeric
+        ? _findAlphanumericVersion(dataBytes.length, eccLevel)
+        : null;
+    if (alphaVersion != null && alphaVersion < byteVersion) {
+      return _generateMatrix(dataBytes, alphaVersion, eccLevel,
+          alphanumeric: true);
+    }
+    return _generateMatrix(dataBytes, byteVersion, eccLevel,
+        alphanumeric: false);
   }
 
   // Capacity table for Byte mode (data bytes capacity) for Versions 1 to 10
@@ -111,6 +129,21 @@ class QrCodeEncoder {
     return null;
   }
 
+  static const _alphanumericAlphabet = r'0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:';
+
+  static int? _findAlphanumericVersion(int length, String ecc) {
+    final idx = _eccIndex(ecc);
+    final payloadBits = (length ~/ 2) * 11 + (length.isOdd ? 6 : 0);
+    for (var i = 0; i < _totalDataCodewords.length; i++) {
+      final countBits = i < 9 ? 9 : 11;
+      if (length < (1 << countBits) &&
+          4 + countBits + payloadBits <= _totalDataCodewords[i][idx] * 8) {
+        return i + 1;
+      }
+    }
+    return null;
+  }
+
   // Galois field tables for GF(256)
   static final List<int> _gfExp = List<int>.filled(512, 0);
   static final List<int> _gfLog = List<int>.filled(256, 0);
@@ -170,7 +203,12 @@ class QrCodeEncoder {
     return remainder;
   }
 
-  static QrCodeMatrix _generateMatrix(Uint8List data, int version, String ecc) {
+  static QrCodeMatrix _generateMatrix(
+    Uint8List data,
+    int version,
+    String ecc, {
+    required bool alphanumeric,
+  }) {
     final eccIdx = _eccIndex(ecc);
     final totalData = _totalDataCodewords[version - 1][eccIdx];
     final numBlocks = _eccBlocks[version - 1][eccIdx];
@@ -185,15 +223,32 @@ class QrCodeEncoder {
       }
     }
 
-    // Mode: Byte = 0100
-    pushBits(4, 4);
-
-    // Character count indicator (8 bits for V1-9, 16 bits for V10+)
-    pushBits(data.length, version < 10 ? 8 : 16);
-
-    // Data bytes
-    for (final b in data) {
-      pushBits(b, 8);
+    if (alphanumeric) {
+      // QR alphanumeric mode = 0010. Each character pair uses 11 bits;
+      // the final unpaired character uses six bits.
+      pushBits(2, 4);
+      pushBits(data.length, version < 10 ? 9 : 11);
+      var i = 0;
+      while (i + 1 < data.length) {
+        final first = _alphanumericAlphabet.indexOf(
+          String.fromCharCode(data[i]),
+        );
+        final second = _alphanumericAlphabet.indexOf(
+          String.fromCharCode(data[i + 1]),
+        );
+        pushBits(first * 45 + second, 11);
+        i += 2;
+      }
+      if (i < data.length) {
+        pushBits(_alphanumericAlphabet.indexOf(String.fromCharCode(data[i])), 6);
+      }
+    } else {
+      // Preserve UTF-8 byte mode for mixed-case and non-ASCII content.
+      pushBits(4, 4);
+      pushBits(data.length, version < 10 ? 8 : 16);
+      for (final b in data) {
+        pushBits(b, 8);
+      }
     }
 
     // Terminator (up to 4 zeroes)

@@ -89,3 +89,33 @@ void main() {
 
 ## 9. Hardware Validation Status
 - **Printer001-328F (BLE)**: **PASS** (Level 1, Level 2, Level 3 verified for Text, Code128, QR, CP437/850/1252, Primitives, BITMAP, Multi-copy).
+
+## QR-code layout and quiet zone
+
+Use one command per line, with separate ECC, cell width, mode and rotation
+parameters. Quoting the enum tokens individually is also supported, as emitted
+by Portakal's native writer. Do not quote a group such as `"L',6,'A"`.
+
+For a 40 × 30 mm label, a 36-character uppercase product identifier can use a
+25-module QR matrix at ECC L instead of a 29-module byte-mode matrix. Portakal
+keeps the four-module scanning margin on every side. At cell width 5 dots the
+complete preview occupies 165 × 165 dots, so a QR starting at x=15 finishes at
+x=180 and leaves room before text starting at x=190. At cell width 6 it needs
+198 dots, which does not fit that same column. Choose a smaller cell width or
+move the text, rather than removing the quiet zone.
+
+```text
+SIZE 40 mm,30 mm
+QRCODE 15,15,L,5,A,0,"BN000000005360600101P1AL040000000002"
+TEXT 190,15,"2",0,1,1,"PRODUCT"
+TEXT 190,35,"2",0,1,1,"PP185"
+PRINT 1
+```
+
+The software preview uses alphanumeric encoding when it reduces the QR
+version; mixed-case/UTF-8 payloads and manual-mode preview retain the byte
+encoding. Firmware may choose a different compatible encoding, and the
+actual printed margin and scan performance must be verified on the printer.
+No command bytes or printer settings are modified automatically. See the
+[TSC programming guide](https://fs.tscprinters.com/system/files/31-0000001-00_tspl_tspl2_programming_3_0.pdf)
+and [DENSO WAVE QR Code reference](https://www.denso-wave.com/en/system/qr/fundamental/qrcode/qrc/).

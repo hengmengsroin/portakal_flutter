@@ -1,5 +1,7 @@
 ## Unreleased
 
+- QR previews choose a smaller alphanumeric matrix for eligible auto-mode uppercase identifiers without reducing the four-module quiet zone (issue #1). Keep existing byte encoding when compaction does not reduce the version. Normalize individually quoted TSPL QR fields and diagnose malformed sizes, ECC and rotation instead of guessing defaults. No printer command output changed.
+
 - Reconstruct horizontal CPCL EG (single-line ASCII hex) and CG (exact-length binary) raster bands; reject malformed or oversized graphics and unsupported vertical framing.
 - Add `PreviewByteProtocol.zpl` for explicit-size, single-job ZPL `^GFA` raster labels, including comma row padding as used by Thnam. Other ZPL formats and controls fail closed; assumed DPI is diagnostic. Exhaustive switches over the public enum need a ZPL case; no existing enum values were reordered.
 
