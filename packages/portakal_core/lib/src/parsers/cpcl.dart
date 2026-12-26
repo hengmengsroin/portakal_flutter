@@ -184,7 +184,8 @@ CPCLParseResult parseCPCLFromBytes(Uint8List data) {
       final expanded = cmd == 'EG' || cmd == 'EXPANDED-GRAPHICS';
 
       if ((!binary && !expanded) || header == null) {
-        warnings.add('unrecoverable: $cmd unsupported or malformed graphic header.');
+        warnings.add(
+            'unrecoverable: $cmd unsupported or malformed graphic header.');
         return _cpclFatal(textBuffer, warnings);
       }
       final rowBytes = int.tryParse(header.group(2)!);
@@ -193,12 +194,19 @@ CPCLParseResult parseCPCLFromBytes(Uint8List data) {
       final y = int.tryParse(header.group(5)!);
       // Bound raster allocation and integer multiplication before reading
       // the payload. This is a software preview limit, not a device claim.
-      if (rowBytes == null || rows == null || x == null || y == null ||
-          rowBytes < 1 || rowBytes > 999 ||
-          rows < 1 || rows > 65535 ||
-          x > 65535 || y > 65535 ||
+      if (rowBytes == null ||
+          rows == null ||
+          x == null ||
+          y == null ||
+          rowBytes < 1 ||
+          rowBytes > 999 ||
+          rows < 1 ||
+          rows > 65535 ||
+          x > 65535 ||
+          y > 65535 ||
           rowBytes * rows > 512 * 1024 - graphicBytes) {
-        warnings.add('unrecoverable: $cmd invalid or oversized graphic dimensions.');
+        warnings.add(
+            'unrecoverable: $cmd invalid or oversized graphic dimensions.');
         return _cpclFatal(textBuffer, warnings);
       }
       final count = rowBytes * rows;
@@ -209,7 +217,8 @@ CPCLParseResult parseCPCLFromBytes(Uint8List data) {
       // the next command boundary is untrustworthy.
       if (payloadEnd >= data.length ||
           (data[payloadEnd] != 0x0A && data[payloadEnd] != 0x0D)) {
-        warnings.add('unrecoverable: $cmd truncated or incorrectly framed graphic.');
+        warnings.add(
+            'unrecoverable: $cmd truncated or incorrectly framed graphic.');
         return _cpclFatal(textBuffer, warnings);
       }
       final bytes = Uint8List(count);
@@ -248,8 +257,8 @@ CPCLParseResult parseCPCLFromBytes(Uint8List data) {
       continue;
     }
 
-    while (offset < data.length &&
-        data[offset] != 0x0A && data[offset] != 0x0D) {
+    while (
+        offset < data.length && data[offset] != 0x0A && data[offset] != 0x0D) {
       offset++;
     }
     textBuffer.writeln(latin1.decode(data.sublist(lineStart, offset)));

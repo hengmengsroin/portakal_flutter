@@ -7,8 +7,8 @@ import 'package:test/test.dart';
 const _productId = 'BN000000005360600101P1AL040000000002';
 
 PreviewFromBytesResult _preview(String command) => previewFromBytes(
-  Uint8List.fromList(ascii.encode('SIZE 40 mm,30 mm\n$command\nPRINT 1\n')),
-);
+      Uint8List.fromList(ascii.encode('SIZE 40 mm,30 mm\n$command\nPRINT 1\n')),
+    );
 
 void main() {
   test('issue #1: canonical quoted and official unquoted TSPL match', () {
@@ -26,10 +26,13 @@ void main() {
     expect(item.height, 165);
     expect(item.x + item.width, lessThan(190));
     // Data modules must still have the standard four-module margin.
-    expect(item.modules.every((m) =>
-      m.targetX >= 20 && m.targetY >= 20 &&
-      m.targetX + m.targetWidth <= 145 &&
-      m.targetY + m.targetHeight <= 145), isTrue);
+    expect(
+        item.modules.every((m) =>
+            m.targetX >= 20 &&
+            m.targetY >= 20 &&
+            m.targetX + m.targetWidth <= 145 &&
+            m.targetY + m.targetHeight <= 145),
+        isTrue);
   });
 
   test('issue #1: quoted ECC, model and mask are individual fields', () {
@@ -55,12 +58,15 @@ void main() {
       final result = _preview(bad);
       expect(result.fidelity, PreviewFidelity.partial, reason: bad);
       expect(result.scene!.items.whereType<PreviewQrItem>(), isEmpty);
-      expect(result.diagnostics.any(
-        (d) => d.command == 'QRCODE' && d.code == 'malformed'), isTrue);
+      expect(
+          result.diagnostics
+              .any((d) => d.command == 'QRCODE' && d.code == 'malformed'),
+          isTrue);
     }
   });
 
-  test('uppercase compaction does not silently shrink specified cell width', () {
+  test('uppercase compaction does not silently shrink specified cell width',
+      () {
     final result = _preview('QRCODE 15,15,L,6,A,0,"$_productId"');
     final item = result.scene!.items.whereType<PreviewQrItem>().single;
     expect(item.matrixSize, 25);
@@ -73,10 +79,14 @@ void main() {
 
   test('mixed-case and manual mode retain existing byte geometry', () {
     final manual = _preview('QRCODE 15,15,L,5,M,0,"$_productId"');
-    final lower = _preview('QRCODE 15,15,L,5,A,0,"${_productId.toLowerCase()}"');
-    expect(manual.scene!.items.whereType<PreviewQrItem>().single.matrixSize, 29);
+    final lower =
+        _preview('QRCODE 15,15,L,5,A,0,"${_productId.toLowerCase()}"');
+    expect(
+        manual.scene!.items.whereType<PreviewQrItem>().single.matrixSize, 29);
     expect(lower.scene!.items.whereType<PreviewQrItem>().single.matrixSize, 29);
-    expect(manual.diagnostics.any((d) =>
-      d.command == 'QRCODE' && d.code == 'limitation'), isTrue);
+    expect(
+        manual.diagnostics
+            .any((d) => d.command == 'QRCODE' && d.code == 'limitation'),
+        isTrue);
   });
 }

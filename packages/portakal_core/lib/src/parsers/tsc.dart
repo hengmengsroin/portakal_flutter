@@ -141,8 +141,12 @@ TSPLParseResult parseTSPL(String code) {
         final u = cmd.unit ?? 'mm';
         final w = cmd.widthMM ?? 0;
         final h = cmd.heightMM ?? 0;
-        if (!w.isFinite || !h.isFinite || w < 0 || h < 0 ||
-            w > 65535 || h > 65535) {
+        if (!w.isFinite ||
+            !h.isFinite ||
+            w < 0 ||
+            h < 0 ||
+            w > 65535 ||
+            h > 65535) {
           widthDots = 0;
           heightDots = 0;
           continue;
@@ -860,10 +864,16 @@ TSPLCommand _parseQRCode(String rest) {
   final cellWidth = int.tryParse(params[3]);
   final mode = _unquote(params[4]).toUpperCase();
   final rotation = int.tryParse(params[5]);
-  if (x == null || y == null || x < 0 || y < 0 ||
-      cellWidth == null || cellWidth < 1 || cellWidth > 10 ||
+  if (x == null ||
+      y == null ||
+      x < 0 ||
+      y < 0 ||
+      cellWidth == null ||
+      cellWidth < 1 ||
+      cellWidth > 10 ||
       !const {'L', 'M', 'Q', 'H'}.contains(ecc) ||
-      rotation == null || !const {0, 90, 180, 270}.contains(rotation)) {
+      rotation == null ||
+      !const {0, 90, 180, 270}.contains(rotation)) {
     return TSPLCommand('QRCODE', {'raw': rest});
   }
 

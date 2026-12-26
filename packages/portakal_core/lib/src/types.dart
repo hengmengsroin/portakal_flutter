@@ -708,16 +708,16 @@ class ResolvedLabel {
       // The remaining sealed element types contain immutable values and
       // RowElement already snapshots its immutable cells.
       case TextElement() ||
-          BarcodeElement() ||
-          QRCodeElement() ||
-          BoxElement() ||
-          LineElement() ||
-          CircleElement() ||
-          EllipseElement() ||
-          ReverseElement() ||
-          EraseElement() ||
-          RowElement() ||
-          DividerElement():
+            BarcodeElement() ||
+            QRCodeElement() ||
+            BoxElement() ||
+            LineElement() ||
+            CircleElement() ||
+            EllipseElement() ||
+            ReverseElement() ||
+            EraseElement() ||
+            RowElement() ||
+            DividerElement():
         return element;
     }
   }

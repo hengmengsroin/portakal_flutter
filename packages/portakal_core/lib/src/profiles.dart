@@ -5,7 +5,13 @@ enum CutterType { full, partial, none }
 enum ImageMode { raster, line }
 
 /// Connection preference, not an assertion of platform or hardware support.
-enum PrinterConnectionKind { bluetoothLowEnergy, bluetoothClassic, usb, network, system }
+enum PrinterConnectionKind {
+  bluetoothLowEnergy,
+  bluetoothClassic,
+  usb,
+  network,
+  system
+}
 
 /// Printer profile — capabilities and defaults.
 class PrinterProfile {
@@ -20,13 +26,16 @@ class PrinterProfile {
 
   /// Exact head pitch; null uses nominal DPI / 25.4 where appropriate.
   final double? dotsPerMm;
+
   /// Fixed label height; null for continuous media or job-defined height.
   final double? paperHeightMm;
+
   /// Decode zero bits as black only when explicitly true. Null is unknown.
   final bool? tsplBitmapInverted;
   final PrinterConnectionKind? connectionKind;
   final int? chunkSize;
   final int? chunkDelayMs;
+
   /// Device-specific settings, not automatically transmitted by preview.
   final int? speed;
   final int? density;

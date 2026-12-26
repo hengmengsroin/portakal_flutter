@@ -123,11 +123,13 @@ void main() {
     await tester.pumpWidget(
       _host(scene, size: const Size(320, 240), showMeta: false),
     );
-    expect(await _samplePixels(tester, const [
-      Offset(17, 17), // outer quiet zone remains white
-      Offset(36, 36), // first finder module remains black
-      Offset(192, 22), // adjoining content is not erased
-    ]), [0xffffffff, 0x000000ff, 0x000000ff]);
+    expect(
+        await _samplePixels(tester, const [
+          Offset(17, 17), // outer quiet zone remains white
+          Offset(36, 36), // first finder module remains black
+          Offset(192, 22), // adjoining content is not erased
+        ]),
+        [0xffffffff, 0x000000ff, 0x000000ff]);
     expect(tester.takeException(), isNull);
   });
 

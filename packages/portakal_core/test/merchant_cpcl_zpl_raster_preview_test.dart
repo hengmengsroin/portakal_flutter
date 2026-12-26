@@ -7,12 +7,14 @@ import 'package:test/test.dart';
 Uint8List _bytes(String value) => Uint8List.fromList(ascii.encode(value));
 
 Set<int> _ink(PreviewScene scene) => {
-  for (final item in scene.items.whereType<PreviewBitmapItem>())
-    for (final span in item.spans)
-      for (var i = 0; i < span.pixelCount; i++)
-        (item.y.toInt() + span.y) * scene.widthDots +
-            item.x.toInt() + span.xStart + i,
-};
+      for (final item in scene.items.whereType<PreviewBitmapItem>())
+        for (final span in item.spans)
+          for (var i = 0; i < span.pixelCount; i++)
+            (item.y.toInt() + span.y) * scene.widthDots +
+                item.x.toInt() +
+                span.xStart +
+                i,
+    };
 
 String _hex(List<int> bytes) =>
     bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join().toUpperCase();
@@ -116,7 +118,8 @@ void main() {
         ));
         expect(result.fidelity, PreviewFidelity.failed, reason: command);
         expect(result.scene, isNull, reason: command);
-        expect(result.diagnostics.any((d) => d.code == 'framing_error'), isTrue);
+        expect(
+            result.diagnostics.any((d) => d.code == 'framing_error'), isTrue);
       }
     });
 
@@ -132,7 +135,9 @@ void main() {
             final end = start + rowBytes;
             var last = end;
             if (compact) {
-              while (last > start && raster[last - 1] == 0) last--;
+              while (last > start && raster[last - 1] == 0) {
+                last--;
+              }
             }
             job.write(_hex(raster.sublist(start, last)));
             if (last < end) job.write(',');
@@ -157,8 +162,8 @@ void main() {
         '^XA^PW32^LL16^LH0,0^FO8,5^GFA,6,6,2,81,,0D,^FS^PQ1^XZ',
       ));
       expect(result.scene, isNotNull);
-      expect(_ink(result.scene!), {5 * 32 + 8, 5 * 32 + 15,
-        7 * 32 + 12, 7 * 32 + 13, 7 * 32 + 15});
+      expect(_ink(result.scene!),
+          {5 * 32 + 8, 5 * 32 + 15, 7 * 32 + 12, 7 * 32 + 13, 7 * 32 + 15});
     });
 
     test('ZPL rejects malformed sizes, payloads, state and job boundaries', () {

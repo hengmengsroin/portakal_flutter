@@ -6,7 +6,7 @@
 ## PACKAGE: portakal_core
 Entrypoint: packages/portakal_core/lib/portakal_core.dart
 
-Total Public Declarations: 1602
+Total Public Declarations: 1603
 
     constructor CPCLParseResult({required this.elements, this.widthDots = 0, this.heightDots = 0, this.dpi = 200, this.warnings = const [], this.scannedText = '', this.unrecoverableFramingError = false}) (in /packages/portakal_core/lib/src/parsers/cpcl.dart)
     constructor CpclPrinter({CpclEncoding encoding = const CpclEncoding.legacy()}) (in /packages/portakal_core/lib/src/native/cpcl_printer.dart)
@@ -1617,7 +1617,7 @@ Total Public Declarations: 1602
 ## PACKAGE: portakal_flutter
 Entrypoint: packages/portakal_flutter/lib/portakal_flutter.dart
 
-Total Public Declarations: 1612
+Total Public Declarations: 1613
 
     constructor CPCLParseResult({required this.elements, this.widthDots = 0, this.heightDots = 0, this.dpi = 200, this.warnings = const [], this.scannedText = '', this.unrecoverableFramingError = false}) (in /packages/portakal_core/lib/src/parsers/cpcl.dart)
     constructor CpclPrinter({CpclEncoding encoding = const CpclEncoding.legacy()}) (in /packages/portakal_core/lib/src/native/cpcl_printer.dart)

@@ -129,7 +129,8 @@ class QrCodeEncoder {
     return null;
   }
 
-  static const _alphanumericAlphabet = r'0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:';
+  static const _alphanumericAlphabet =
+      r'0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:';
 
   static int? _findAlphanumericVersion(int length, String ecc) {
     final idx = _eccIndex(ecc);
@@ -240,7 +241,8 @@ class QrCodeEncoder {
         i += 2;
       }
       if (i < data.length) {
-        pushBits(_alphanumericAlphabet.indexOf(String.fromCharCode(data[i])), 6);
+        pushBits(
+            _alphanumericAlphabet.indexOf(String.fromCharCode(data[i])), 6);
       }
     } else {
       // Preserve UTF-8 byte mode for mixed-case and non-ASCII content.

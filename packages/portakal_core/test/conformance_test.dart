@@ -64,25 +64,29 @@ void main() {
           () {
         // Version 1 ECC M max capacity: 14 bytes
         final v1Payload = '12345678901234'; // 14 bytes
-        final matrixV1 = QrCodeEncoder.encode(v1Payload, ecc: 'M', allowAlphanumeric: false)!;
+        final matrixV1 = QrCodeEncoder.encode(v1Payload,
+            ecc: 'M', allowAlphanumeric: false)!;
         expect(matrixV1.size, equals(21));
         expect(_decodeQrMatrix(matrixV1), equals(v1Payload));
 
         // Version 2 ECC M max capacity: 26 bytes (15 bytes forces V2)
         final v2Payload = '123456789012345'; // 15 bytes -> V2 (25x25)
-        final matrixV2 = QrCodeEncoder.encode(v2Payload, ecc: 'M', allowAlphanumeric: false)!;
+        final matrixV2 = QrCodeEncoder.encode(v2Payload,
+            ecc: 'M', allowAlphanumeric: false)!;
         expect(matrixV2.size, equals(25));
         expect(_decodeQrMatrix(matrixV2), equals(v2Payload));
 
         // Version 5 ECC L capacity: 106 bytes (forces V5: 37x37)
         final v5Payload = 'A' * 90;
-        final matrixV5 = QrCodeEncoder.encode(v5Payload, ecc: 'L', allowAlphanumeric: false)!;
+        final matrixV5 = QrCodeEncoder.encode(v5Payload,
+            ecc: 'L', allowAlphanumeric: false)!;
         expect(matrixV5.size, equals(37));
         expect(_decodeQrMatrix(matrixV5), equals(v5Payload));
 
         // Version 10 ECC L capacity: 271 bytes (forces V10: 57x57)
         final v10Payload = 'B' * 250;
-        final matrixV10 = QrCodeEncoder.encode(v10Payload, ecc: 'L')!;
+        final matrixV10 = QrCodeEncoder.encode(v10Payload,
+            ecc: 'L', allowAlphanumeric: false)!;
         expect(matrixV10.size, equals(57));
         expect(_decodeQrMatrix(matrixV10), equals(v10Payload));
       });
@@ -613,7 +617,9 @@ String? _decodeQrMatrix(QrCodeMatrix matrix) {
     final count = readBits(bitOffset, countBits);
     bitOffset += countBits;
     if (bitOffset + (count ~/ 2) * 11 + (count.isOdd ? 6 : 0) >
-        dataBits.length) return null;
+        dataBits.length) {
+      return null;
+    }
     final result = StringBuffer();
     for (var i = 0; i < count ~/ 2; i++) {
       final value = readBits(bitOffset, 11);

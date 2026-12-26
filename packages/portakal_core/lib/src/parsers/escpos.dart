@@ -221,7 +221,8 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
             final bytesPerRow = data[i + 4] | (data[i + 5] << 8);
             final rows = data[i + 6] | (data[i + 7] << 8);
             if (bytesPerRow == 0 || rows == 0) {
-              warnings.add('unrecoverable: GS v 0 raster dimensions must be positive.');
+              warnings.add(
+                  'unrecoverable: GS v 0 raster dimensions must be positive.');
               unrecoverable = true;
               break parseLoop;
             }

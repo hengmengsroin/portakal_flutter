@@ -44,9 +44,8 @@ void main() {
       expect(result.heightDots, 0); // continuous receipt metadata is preserved
       expect(result.effectiveWidthDots, 640);
       expect(result.effectiveHeightDots, 1120);
-      final images = result.scene!.items
-          .whereType<PreviewBitmapItem>()
-          .toList();
+      final images =
+          result.scene!.items.whereType<PreviewBitmapItem>().toList();
       expect(images.map((i) => i.y), [0, 256, 512, 768, 1024]);
       expect(images.last.y + images.last.height, 1120);
       expect(images.last.spans.last.targetX, 639);

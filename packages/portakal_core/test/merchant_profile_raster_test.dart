@@ -8,48 +8,56 @@ Uint8List _ascii(String s) => Uint8List.fromList(ascii.encode(s));
 String _hex(Iterable<int> data) =>
     data.map((b) => b.toRadixString(16).padLeft(2, '0')).join().toUpperCase();
 
-PrinterProfile _profile(String protocol, int width, {
+PrinterProfile _profile(
+  String protocol,
+  int width, {
   int dpi = 203,
   double? pitch = 8,
   bool? inverted,
   double? heightMm,
-}) => PrinterProfile(
-  name: 'Synthetic merchant printer',
-  vendor: 'Virtual',
-  language: protocol,
-  paperWidth: (width / 8).ceil(),
-  dotsPerLine: width,
-  dpi: dpi,
-  dotsPerMm: pitch,
-  paperHeightMm: heightMm,
-  tsplBitmapInverted: inverted,
-  connectionKind: PrinterConnectionKind.bluetoothLowEnergy,
-  chunkSize: 512,
-  chunkDelayMs: 0,
-  speed: 4,
-  density: 8,
-  features: const PrinterFeatures(),
-);
+}) =>
+    PrinterProfile(
+      name: 'Synthetic merchant printer',
+      vendor: 'Virtual',
+      language: protocol,
+      paperWidth: (width / 8).ceil(),
+      dotsPerLine: width,
+      dpi: dpi,
+      dotsPerMm: pitch,
+      paperHeightMm: heightMm,
+      tsplBitmapInverted: inverted,
+      connectionKind: PrinterConnectionKind.bluetoothLowEnergy,
+      chunkSize: 512,
+      chunkDelayMs: 0,
+      speed: 4,
+      density: 8,
+      features: const PrinterFeatures(),
+    );
 
 Set<int> _pixels(PreviewScene scene) => {
-  for (final image in scene.items.whereType<PreviewBitmapItem>())
-    for (final span in image.spans)
-      for (var x = 0; x < span.pixelCount; x++)
-        (image.y.toInt() + span.y) * scene.widthDots +
-            image.x.toInt() + span.xStart + x,
-};
+      for (final image in scene.items.whereType<PreviewBitmapItem>())
+        for (final span in image.spans)
+          for (var x = 0; x < span.pixelCount; x++)
+            (image.y.toInt() + span.y) * scene.widthDots +
+                image.x.toInt() +
+                span.xStart +
+                x,
+    };
 
-Uint8List _tspl(int width, int height, Uint8List payload, {bool inverted = false}) {
+Uint8List _tspl(int width, int height, Uint8List payload,
+    {bool inverted = false}) {
   return Uint8List.fromList([
-    ..._ascii('SIZE ${width ~/ 8} mm,${height ~/ 8} mm\r\nDIRECTION 0,0\r\nCLS\r\n'
-      'BITMAP 0,0,${width ~/ 8},$height,0,'),
+    ..._ascii(
+        'SIZE ${width ~/ 8} mm,${height ~/ 8} mm\r\nDIRECTION 0,0\r\nCLS\r\n'
+        'BITMAP 0,0,${width ~/ 8},$height,0,'),
     for (final value in payload) inverted ? value ^ 255 : value,
     ..._ascii('\r\nPRINT 1,1\r\n'),
   ]);
 }
 
 void main() {
-  test('explicit profile preserves 640x1120 exact TSPL geometry and polarity', () {
+  test('explicit profile preserves 640x1120 exact TSPL geometry and polarity',
+      () {
     final raster = Uint8List(80 * 1120);
     raster[0] = 0x80;
     raster[raster.length - 1] = 1;
@@ -68,8 +76,11 @@ void main() {
     expect(_pixels(a.scene!), {0, 640 * 1120 - 1});
     expect(_pixels(b.scene!), _pixels(a.scene!));
     expect(inverse, copy);
-    expect(previewFromBytes(normal, printerProfile: _profile('tsc', 640))
-        .diagnostics.any((d) => d.message.contains('polarity is not confirmed')), isTrue);
+    expect(
+        previewFromBytes(normal, printerProfile: _profile('tsc', 640))
+            .diagnostics
+            .any((d) => d.message.contains('polarity is not confirmed')),
+        isTrue);
   });
 
   test('300 DPI and custom pitch are explicit; dot units remain exact', () {
@@ -79,12 +90,15 @@ void main() {
       (203, 8.0, 640, 1120),
     ]) {
       final result = previewFromBytes(_ascii('SIZE 80 mm,140 mm\nPRINT 1'),
-          printerProfile: _profile('tsc', 2000, dpi: config.$1, pitch: config.$2));
+          printerProfile:
+              _profile('tsc', 2000, dpi: config.$1, pitch: config.$2));
       expect(result.widthDots, config.$3);
       expect(result.heightDots, config.$4);
       expect(result.dpi, config.$1);
-      final dotResult = previewFromBytes(_ascii('SIZE 640 dot,1120 dot\nPRINT 1'),
-          printerProfile: _profile('tsc', 2000, dpi: config.$1, pitch: config.$2));
+      final dotResult = previewFromBytes(
+          _ascii('SIZE 640 dot,1120 dot\nPRINT 1'),
+          printerProfile:
+              _profile('tsc', 2000, dpi: config.$1, pitch: config.$2));
       expect(dotResult.widthDots, 640);
       expect(dotResult.heightDots, 1120);
     }
@@ -111,7 +125,11 @@ void main() {
     final result = previewFromBytes(_ascii('SIZE 80 mm,140 mm\nPRINT 1'),
         printerProfile: _profile('tsc', 576, heightMm: 100));
     expect(result.widthDots, 640);
-    expect(result.diagnostics.where((d) => d.message.contains('hardware may clip')).length, 2);
+    expect(
+        result.diagnostics
+            .where((d) => d.message.contains('hardware may clip'))
+            .length,
+        2);
   });
 
   group('Representative merchant raster fixtures across four protocols', () {
@@ -141,13 +159,16 @@ void main() {
       };
       for (final protocol in ['tsc', 'cpcl', 'zpl', 'escpos']) {
         for (final compact in [false, true]) {
-          test('$name $protocol ${compact ? 'compact' : 'full'} ink parity', () {
+          test('$name $protocol ${compact ? 'compact' : 'full'} ink parity',
+              () {
             final builder = BytesBuilder();
             switch (protocol) {
               case 'tsc':
-                builder.add(_ascii('SIZE ${width ~/ 8} mm,${height ~/ 8} mm\r\nCLS\r\n'));
+                builder.add(_ascii(
+                    'SIZE ${width ~/ 8} mm,${height ~/ 8} mm\r\nCLS\r\n'));
               case 'cpcl':
-                builder.add(_ascii('! 0 200 200 $height 1\r\nPAGE-WIDTH $width\r\n'));
+                builder.add(
+                    _ascii('! 0 200 200 $height 1\r\nPAGE-WIDTH $width\r\n'));
               case 'zpl':
                 builder.add(_ascii('^XA\r\n^PW$width^LL$height^LH0,0\r\n'));
               case 'escpos':
@@ -164,7 +185,9 @@ void main() {
               final blank = raw.every((byte) => byte == 0);
               if (compact && blank && protocol != 'escpos') continue;
               if (compact) {
-                while (rowBytes > 1 && raw[rowBytes - 1] == 0) rowBytes--;
+                while (rowBytes > 1 && raw[rowBytes - 1] == 0) {
+                  rowBytes--;
+                }
                 // Retain an extra trailing white byte for ZPL comma padding.
                 if (protocol == 'zpl' && rowBytes < bpr) rowBytes++;
               }
@@ -178,30 +201,45 @@ void main() {
                   ]);
                   builder.add(_ascii('\r\n'));
                 case 'cpcl':
-                  builder.add(_ascii('${compact ? 'CG' : 'EG'} $rowBytes $rows 0 $y '));
+                  builder.add(
+                      _ascii('${compact ? 'CG' : 'EG'} $rowBytes $rows 0 $y '));
                   builder.add(compact ? payload : _ascii(_hex(payload)));
                   builder.add(_ascii('\r\n'));
                 case 'zpl':
                   builder.add(_ascii('^FO0,$y^GFA,$count,$count,$rowBytes,'));
                   if (compact && payload.last == 0) {
                     var last = payload.length;
-                    while (last > 0 && payload[last - 1] == 0) last--;
+                    while (last > 0 && payload[last - 1] == 0) {
+                      last--;
+                    }
                     builder.add(_ascii('${_hex(payload.take(last))},'));
                   } else {
                     builder.add(_ascii(_hex(payload)));
                   }
                   builder.add(_ascii('^FS\r\n'));
                 case 'escpos':
-                  builder.add([0x1d, 0x76, 0x30, 0,
-                      rowBytes & 255, rowBytes >> 8, rows & 255, rows >> 8]);
+                  builder.add([
+                    0x1d,
+                    0x76,
+                    0x30,
+                    0,
+                    rowBytes & 255,
+                    rowBytes >> 8,
+                    rows & 255,
+                    rows >> 8
+                  ]);
                   builder.add(payload);
               }
             }
             switch (protocol) {
-              case 'tsc': builder.add(_ascii('PRINT 1,1\r\n'));
-              case 'cpcl': builder.add(_ascii('FORM\r\nPRINT\r\n'));
-              case 'zpl': builder.add(_ascii('^PQ1^XZ\r\n'));
-              case 'escpos': builder.add([0x0a, 0x0a, 0x1d, 0x56, 0]);
+              case 'tsc':
+                builder.add(_ascii('PRINT 1,1\r\n'));
+              case 'cpcl':
+                builder.add(_ascii('FORM\r\nPRINT\r\n'));
+              case 'zpl':
+                builder.add(_ascii('^PQ1^XZ\r\n'));
+              case 'escpos':
+                builder.add([0x0a, 0x0a, 0x1d, 0x56, 0]);
             }
             final job = builder.takeBytes();
             final copy = Uint8List.fromList(job);

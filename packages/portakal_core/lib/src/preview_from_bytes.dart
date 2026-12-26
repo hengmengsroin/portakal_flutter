@@ -143,7 +143,8 @@ PreviewFromBytesResult previewFromBytes(
       diagnostics.add(
         const PreviewDiagnostic(
           code: 'unknown_protocol',
-          message: 'Could not detect TSC, CPCL, ESC/POS, or ZPL from stream header.',
+          message:
+              'Could not detect TSC, CPCL, ESC/POS, or ZPL from stream header.',
         ),
       );
       return _failedResult(diagnostics);
@@ -167,14 +168,20 @@ PreviewFromBytesResult previewFromBytes(
     final pitch = profile.dotsPerMm;
     final mediaHeight = profile.paperHeightMm;
     if (profile.language != resolved.name ||
-        profile.dpi <= 0 || profile.dpi > 9600 ||
-        profile.paperWidth <= 0 || profile.dotsPerLine <= 0 ||
+        profile.dpi <= 0 ||
+        profile.dpi > 9600 ||
+        profile.paperWidth <= 0 ||
+        profile.dotsPerLine <= 0 ||
         profile.dotsPerLine > 65535 ||
         (pitch != null && (!pitch.isFinite || pitch <= 0 || pitch > 400)) ||
-        (mediaHeight != null && (!mediaHeight.isFinite || mediaHeight <= 0 || mediaHeight > 65535))) {
+        (mediaHeight != null &&
+            (!mediaHeight.isFinite ||
+                mediaHeight <= 0 ||
+                mediaHeight > 65535))) {
       diagnostics.add(const PreviewDiagnostic(
         code: 'invalid_profile',
-        message: 'Printer profile geometry is invalid or protocol does not match.',
+        message:
+            'Printer profile geometry is invalid or protocol does not match.',
       ));
       return _failedResult(diagnostics, protocolHint: resolved);
     }
@@ -186,7 +193,8 @@ PreviewFromBytesResult previewFromBytes(
     case PreviewByteProtocol.cpcl:
       return _previewCpcl(data, diagnostics, resolved, receiptWidthMm, profile);
     case PreviewByteProtocol.escpos:
-      return _previewEscpos(data, diagnostics, resolved, receiptWidthMm, profile);
+      return _previewEscpos(
+          data, diagnostics, resolved, receiptWidthMm, profile);
     case PreviewByteProtocol.zpl:
       return _previewZplRaster(data, diagnostics, profile);
   }
@@ -304,10 +312,16 @@ PreviewFromBytesResult _previewTsc(
         'inch' => profile.dotsPerMm == null ? dpi.toDouble() : pitch * 25.4,
         _ => pitch,
       };
-      if (!w.isFinite || !h.isFinite || w <= 0 || h <= 0 ||
-          w * factor > 65535 || h * factor > 65535) {
+      if (!w.isFinite ||
+          !h.isFinite ||
+          w <= 0 ||
+          h <= 0 ||
+          w * factor > 65535 ||
+          h * factor > 65535) {
         diagnostics.add(const PreviewDiagnostic(
-          code: 'malformed', message: 'Invalid TSPL SIZE for profile.', command: 'SIZE',
+          code: 'malformed',
+          message: 'Invalid TSPL SIZE for profile.',
+          command: 'SIZE',
         ));
         return _framingFailedResult(diagnostics, protocol);
       }
@@ -316,7 +330,9 @@ PreviewFromBytesResult _previewTsc(
     }
     if (width <= 0 || height <= 0) {
       diagnostics.add(const PreviewDiagnostic(
-        code: 'malformed', message: 'TSPL profile requires a positive SIZE.', command: 'SIZE',
+        code: 'malformed',
+        message: 'TSPL profile requires a positive SIZE.',
+        command: 'SIZE',
       ));
       return _framingFailedResult(diagnostics, protocol);
     }
@@ -339,8 +355,10 @@ PreviewFromBytesResult _previewTsc(
         }).toList();
       } else if (profile.tsplBitmapInverted == null) {
         diagnostics.add(const PreviewDiagnostic(
-          code: 'limitation', command: 'BITMAP',
-          message: 'TSPL bitmap polarity is not confirmed; displaying 1 bits as black.',
+          code: 'limitation',
+          command: 'BITMAP',
+          message:
+              'TSPL bitmap polarity is not confirmed; displaying 1 bits as black.',
         ));
       }
     }
@@ -384,8 +402,10 @@ PreviewFromBytesResult _previewCpcl(
     return _framingFailedResult(diagnostics, protocol);
   }
   _appendCpclLineDiagnostics(parsed.scannedText, diagnostics);
-  final printJobs = parsed.scannedText.split('\n')
-      .where((line) => line.trim().toUpperCase() == 'PRINT').length;
+  final printJobs = parsed.scannedText
+      .split('\n')
+      .where((line) => line.trim().toUpperCase() == 'PRINT')
+      .length;
   if (printJobs > 1) {
     diagnostics.add(const PreviewDiagnostic(
       code: 'limitation',
@@ -398,7 +418,9 @@ PreviewFromBytesResult _previewCpcl(
   final dpi = parsed.dpi;
   if (profile != null && profile.dpi != dpi) {
     diagnostics.add(const PreviewDiagnostic(
-      code: 'limitation', message: 'CPCL session DPI differs from selected profile; using the declared session DPI.',
+      code: 'limitation',
+      message:
+          'CPCL session DPI differs from selected profile; using the declared session DPI.',
     ));
   }
   final width = parsed.widthDots > 0
@@ -408,8 +430,7 @@ PreviewFromBytesResult _previewCpcl(
     diagnostics.add(
       PreviewDiagnostic(
         code: 'approximated',
-        message:
-            'PAGE-WIDTH missing; using $width fallback dots at $dpi DPI.',
+        message: 'PAGE-WIDTH missing; using $width fallback dots at $dpi DPI.',
       ),
     );
   }
@@ -472,8 +493,12 @@ PreviewFromBytesResult _previewZplRaster(
   }
   final width = int.tryParse(header.group(1)!);
   final height = int.tryParse(header.group(2)!);
-  if (width == null || height == null ||
-      width < 1 || width > 65535 || height < 1 || height > 65535) {
+  if (width == null ||
+      height == null ||
+      width < 1 ||
+      width > 65535 ||
+      height < 1 ||
+      height > 65535) {
     return fail('Invalid ZPL canvas dimensions.', command: '^PW/^LL');
   }
 
@@ -495,14 +520,22 @@ PreviewFromBytesResult _previewZplRaster(
     final transmitted = int.tryParse(field.group(3)!);
     final count = int.tryParse(field.group(4)!);
     final rowBytes = int.tryParse(field.group(5)!);
-    if (x == null || y == null || transmitted == null ||
-        count == null || rowBytes == null ||
-        count < 1 || count > 99999 ||
-        rowBytes < 1 || rowBytes > count ||
-        count % rowBytes != 0 || transmitted != count ||
+    if (x == null ||
+        y == null ||
+        transmitted == null ||
+        count == null ||
+        rowBytes == null ||
+        count < 1 ||
+        count > 99999 ||
+        rowBytes < 1 ||
+        rowBytes > count ||
+        count % rowBytes != 0 ||
+        transmitted != count ||
         count > 512 * 1024 - totalBytes ||
-        x > width || y > height ||
-        x + rowBytes * 8 > width || y + count ~/ rowBytes > height) {
+        x > width ||
+        y > height ||
+        x + rowBytes * 8 > width ||
+        y + count ~/ rowBytes > height) {
       return fail('Invalid ZPL graphic count, dimensions, or canvas bounds.');
     }
     final rows = count ~/ rowBytes;
@@ -549,11 +582,13 @@ PreviewFromBytesResult _previewZplRaster(
   }
 
   final dpi = profile?.dpi ?? 203;
-  if (profile == null) diagnostics.add(const PreviewDiagnostic(
-    code: 'approximated',
-    message: 'ZPL job encodes dot dimensions, not printer DPI; '
-        '203 DPI assumed for this software preview.',
-  ));
+  if (profile == null) {
+    diagnostics.add(const PreviewDiagnostic(
+      code: 'approximated',
+      message: 'ZPL job encodes dot dimensions, not printer DPI; '
+          '203 DPI assumed for this software preview.',
+    ));
+  }
   final scene = PreviewScene.fromResolved(
     _resolvedFromParsed(
       elements: elements,
@@ -606,10 +641,10 @@ PreviewFromBytesResult _previewEscpos(
   var canvasWidth = width;
   var canvasHeight = 400;
   for (final image in parsed.elements.whereType<ImageElement>()) {
-    final right = (image.options.x ?? 0) +
-        (image.options.width ?? image.bitmap.width);
-    final bottom = (image.options.y ?? 0) +
-        (image.options.height ?? image.bitmap.height);
+    final right =
+        (image.options.x ?? 0) + (image.options.width ?? image.bitmap.width);
+    final bottom =
+        (image.options.y ?? 0) + (image.options.height ?? image.bitmap.height);
     if (right > canvasWidth) canvasWidth = right;
     if (bottom > canvasHeight) canvasHeight = bottom;
   }
@@ -660,7 +695,8 @@ void _appendProfileCanvasDiagnostics(
   }
   final mediaHeight = profile.paperHeightMm;
   final pitch = profile.dotsPerMm ?? profile.dpi / 25.4;
-  if (scene.languageName != 'ESC/POS' && mediaHeight != null &&
+  if (scene.languageName != 'ESC/POS' &&
+      mediaHeight != null &&
       scene.heightDots > (mediaHeight * pitch).round()) {
     diagnostics.add(const PreviewDiagnostic(
       code: 'limitation',
@@ -960,7 +996,9 @@ void _appendCpclLineDiagnostics(
     if (nonVisual.contains(cmd)) continue;
 
     if (const {'EG', 'CG', 'EXPANDED-GRAPHICS', 'COMPRESSED-GRAPHICS'}
-        .contains(cmd)) continue;
+        .contains(cmd)) {
+      continue;
+    }
     const unsupportedVisual = {'BARCODE', 'BARCODER', 'VGRAPHIC', 'VEG', 'VCG'};
     diagnostics.add(
       PreviewDiagnostic(

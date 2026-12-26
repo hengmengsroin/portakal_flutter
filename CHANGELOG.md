@@ -1,5 +1,22 @@
 # Portakal Changelog
 
+## 1.4.0
+
+Portakal 1.4 introduces **calibrated printer profiles**, **CPCL/ZPL raster preview reconstruction**, **merchant-safe delivery**, and **bounded Flutter preview layout** across `portakal_core` and `portakal_flutter` in lockstep.
+
+### Added
+
+- **Calibrated Printer Profiles**: Optional calibrated printer profile for raw-byte preview (exact TSPL dots/mm, explicit bitmap polarity, printable head width and media height diagnostics, ZPL supplied DPI, CPCL session geometry, and ESC/POS profile head width).
+- **CPCL & ZPL Raster Reconstruction**: Reconstruct horizontal CPCL `EG`/`CG` raster bands and added `PreviewByteProtocol.zpl` for explicit-size, single-job ZPL `^GFA` raster labels (including comma row padding).
+- **Merchant-Safe Delivery & Snapshots**: Added `writePrintJob` with connection-only retries and typed uncertain delivery errors, plus deep buffer snapshotting in `ResolvedLabel.snapshot()`.
+
+### Fixed
+
+- **QR Preview Footprint**: Smaller alphanumeric QR matrix for eligible auto-mode uppercase identifiers while preserving the four-module quiet zone; stricter TSPL QR field parsing and diagnostics.
+- **ESC/POS Continuous Raster Geometry**: Preserved receipt geometry across successive raster bands and rejected zero-size raster headers.
+- **Flutter `LabelPreview` Layout**: Honored all `BoxFit` modes, reserved a bounded metadata bar (hidden in very small viewports), handled invalid scene dimensions/DPI safely, and disposed temporary text painters after drawing.
+- **Lockstep Flutter Release**: Updated `portakal_flutter` to `1.4.0` depending on `portakal_core: ^1.4.0`.
+
 ## 1.3.0
 
 Portakal 1.3 introduces **byte-stream preview** (`previewFromBytes`) across `portakal_core` and `portakal_flutter` in lockstep, enabling `PreviewScene` generation directly from raw TSC/TSPL, CPCL, and ESC/POS `Uint8List` streams.

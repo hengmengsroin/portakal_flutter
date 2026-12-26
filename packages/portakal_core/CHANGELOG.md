@@ -1,4 +1,4 @@
-## Unreleased
+## 1.4.0
 
 - Add optional calibrated printer profile for raw-byte preview: exact TSPL dots/mm, explicit bitmap polarity, printable head width and media height diagnostics; preserve default legacy behavior and imported bytes. Add opt-in reusable transport/print preferences without changing compiler output. ZPL uses supplied DPI; CPCL honors session geometry and ESC/POS uses profile head width.
 
