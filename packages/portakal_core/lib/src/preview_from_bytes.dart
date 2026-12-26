@@ -5,6 +5,7 @@ import 'parsers/cpcl.dart';
 import 'parsers/escpos.dart';
 import 'parsers/tsc.dart';
 import 'preview_scene.dart';
+import 'profiles.dart';
 import 'types.dart';
 import 'utils.dart';
 
@@ -114,10 +115,14 @@ const String kPreviewPrintBoundaryNote =
 ///
 /// [protocol] overrides auto-detection when set. [receiptWidthMm] applies when
 /// ESC/POS (or CPCL without PAGE-WIDTH) does not define width.
+/// [printerProfile] is opt-in and never modifies input bytes. Its language
+/// must match the selected protocol. Explicit dots/mm controls TSPL SIZE
+/// conversion, and tsplBitmapInverted=true decodes zero bits as black.
 PreviewFromBytesResult previewFromBytes(
   Uint8List data, {
   PreviewByteProtocol? protocol,
   double receiptWidthMm = kPreviewDefaultReceiptWidthMm,
+  PrinterProfile? printerProfile,
 }) {
   final diagnostics = <PreviewDiagnostic>[];
 
@@ -157,15 +162,33 @@ PreviewFromBytesResult previewFromBytes(
     resolved = detected.single;
   }
 
+  final profile = printerProfile;
+  if (profile != null) {
+    final pitch = profile.dotsPerMm;
+    final mediaHeight = profile.paperHeightMm;
+    if (profile.language != resolved.name ||
+        profile.dpi <= 0 || profile.dpi > 9600 ||
+        profile.paperWidth <= 0 || profile.dotsPerLine <= 0 ||
+        profile.dotsPerLine > 65535 ||
+        (pitch != null && (!pitch.isFinite || pitch <= 0 || pitch > 400)) ||
+        (mediaHeight != null && (!mediaHeight.isFinite || mediaHeight <= 0 || mediaHeight > 65535))) {
+      diagnostics.add(const PreviewDiagnostic(
+        code: 'invalid_profile',
+        message: 'Printer profile geometry is invalid or protocol does not match.',
+      ));
+      return _failedResult(diagnostics, protocolHint: resolved);
+    }
+  }
+
   switch (resolved) {
     case PreviewByteProtocol.tsc:
-      return _previewTsc(data, diagnostics, resolved);
+      return _previewTsc(data, diagnostics, resolved, profile);
     case PreviewByteProtocol.cpcl:
-      return _previewCpcl(data, diagnostics, resolved, receiptWidthMm);
+      return _previewCpcl(data, diagnostics, resolved, receiptWidthMm, profile);
     case PreviewByteProtocol.escpos:
-      return _previewEscpos(data, diagnostics, resolved, receiptWidthMm);
+      return _previewEscpos(data, diagnostics, resolved, receiptWidthMm, profile);
     case PreviewByteProtocol.zpl:
-      return _previewZplRaster(data, diagnostics);
+      return _previewZplRaster(data, diagnostics, profile);
   }
 }
 
@@ -254,6 +277,7 @@ PreviewFromBytesResult _previewTsc(
   Uint8List data,
   List<PreviewDiagnostic> diagnostics,
   PreviewByteProtocol protocol,
+  PrinterProfile? profile,
 ) {
   final parsed = parseTSPLFromBytes(data);
   for (final w in parsed.warnings) {
@@ -266,16 +290,69 @@ PreviewFromBytesResult _previewTsc(
   _appendTsplMappingDiagnostics(parsed, diagnostics);
   _appendTsplStateAndJobDiagnostics(parsed, diagnostics);
 
-  final width = parsed.widthDots;
-  final height = parsed.heightDots;
-  final dpi = parsed.dpi;
+  var width = parsed.widthDots;
+  var height = parsed.heightDots;
+  final dpi = profile?.dpi ?? parsed.dpi;
+  var elements = parsed.elements;
+  if (profile != null) {
+    final pitch = profile.dotsPerMm ?? dpi / 25.4;
+    for (final command in parsed.commands.where((c) => c.cmd == 'SIZE')) {
+      final w = command.widthMM ?? 0;
+      final h = command.heightMM ?? 0;
+      final factor = switch (command.unit) {
+        'dot' => 1.0,
+        'inch' => profile.dotsPerMm == null ? dpi.toDouble() : pitch * 25.4,
+        _ => pitch,
+      };
+      if (!w.isFinite || !h.isFinite || w <= 0 || h <= 0 ||
+          w * factor > 65535 || h * factor > 65535) {
+        diagnostics.add(const PreviewDiagnostic(
+          code: 'malformed', message: 'Invalid TSPL SIZE for profile.', command: 'SIZE',
+        ));
+        return _framingFailedResult(diagnostics, protocol);
+      }
+      width = (w * factor).round();
+      height = (h * factor).round();
+    }
+    if (width <= 0 || height <= 0) {
+      diagnostics.add(const PreviewDiagnostic(
+        code: 'malformed', message: 'TSPL profile requires a positive SIZE.', command: 'SIZE',
+      ));
+      return _framingFailedResult(diagnostics, protocol);
+    }
+    if (elements.any((e) => e is ImageElement)) {
+      if (profile.tsplBitmapInverted == true) {
+        elements = elements.map<LabelElement>((element) {
+          if (element is! ImageElement) return element;
+          final bitmap = element.bitmap;
+          return ImageElement(
+            bitmap: MonochromeBitmap(
+              data: Uint8List.fromList([
+                for (final byte in bitmap.data) byte ^ 0xFF,
+              ]),
+              width: bitmap.width,
+              height: bitmap.height,
+              bytesPerRow: bitmap.bytesPerRow,
+            ),
+            options: element.options,
+          );
+        }).toList();
+      } else if (profile.tsplBitmapInverted == null) {
+        diagnostics.add(const PreviewDiagnostic(
+          code: 'limitation', command: 'BITMAP',
+          message: 'TSPL bitmap polarity is not confirmed; displaying 1 bits as black.',
+        ));
+      }
+    }
+  }
   final job = _resolvedFromParsed(
-    elements: parsed.elements,
+    elements: elements,
     widthDots: width,
     heightDots: height,
     dpi: dpi,
   );
   final scene = PreviewScene.fromResolved(job, languageName: 'TSC');
+  _appendProfileCanvasDiagnostics(scene, profile, diagnostics);
   final fidelity =
       _fidelityFromDiagnostics(diagnostics, parsed.elements.isEmpty);
 
@@ -297,6 +374,7 @@ PreviewFromBytesResult _previewCpcl(
   List<PreviewDiagnostic> diagnostics,
   PreviewByteProtocol protocol,
   double receiptWidthMm,
+  PrinterProfile? profile,
 ) {
   final parsed = parseCPCLFromBytes(data);
   for (final w in parsed.warnings) {
@@ -318,15 +396,20 @@ PreviewFromBytesResult _previewCpcl(
   }
 
   final dpi = parsed.dpi;
+  if (profile != null && profile.dpi != dpi) {
+    diagnostics.add(const PreviewDiagnostic(
+      code: 'limitation', message: 'CPCL session DPI differs from selected profile; using the declared session DPI.',
+    ));
+  }
   final width = parsed.widthDots > 0
       ? parsed.widthDots
-      : toDots(receiptWidthMm, Unit.mm, dpi);
+      : profile?.dotsPerLine ?? toDots(receiptWidthMm, Unit.mm, dpi);
   if (parsed.widthDots == 0) {
     diagnostics.add(
       PreviewDiagnostic(
         code: 'approximated',
         message:
-            'PAGE-WIDTH missing; using ${receiptWidthMm}mm → $width dots at $dpi DPI.',
+            'PAGE-WIDTH missing; using $width fallback dots at $dpi DPI.',
       ),
     );
   }
@@ -339,6 +422,7 @@ PreviewFromBytesResult _previewCpcl(
     dpi: dpi,
   );
   final scene = PreviewScene.fromResolved(job, languageName: 'CPCL');
+  _appendProfileCanvasDiagnostics(scene, profile, diagnostics);
   final fidelity =
       _fidelityFromDiagnostics(diagnostics, parsed.elements.isEmpty);
 
@@ -361,6 +445,7 @@ PreviewFromBytesResult _previewCpcl(
 PreviewFromBytesResult _previewZplRaster(
   Uint8List data,
   List<PreviewDiagnostic> diagnostics,
+  PrinterProfile? profile,
 ) {
   const protocol = PreviewByteProtocol.zpl;
   PreviewFromBytesResult fail(String message, {String command = '^GF'}) {
@@ -463,8 +548,8 @@ PreviewFromBytesResult _previewZplRaster(
     offset = whitespace.matchAsPrefix(code, payloadEnd + 3)!.end;
   }
 
-  const dpi = 203;
-  diagnostics.add(const PreviewDiagnostic(
+  final dpi = profile?.dpi ?? 203;
+  if (profile == null) diagnostics.add(const PreviewDiagnostic(
     code: 'approximated',
     message: 'ZPL job encodes dot dimensions, not printer DPI; '
         '203 DPI assumed for this software preview.',
@@ -478,6 +563,7 @@ PreviewFromBytesResult _previewZplRaster(
     ),
     languageName: 'ZPL',
   );
+  _appendProfileCanvasDiagnostics(scene, profile, diagnostics);
   return PreviewFromBytesResult(
     protocol: protocol,
     scene: scene,
@@ -496,8 +582,9 @@ PreviewFromBytesResult _previewEscpos(
   List<PreviewDiagnostic> diagnostics,
   PreviewByteProtocol protocol,
   double receiptWidthMm,
+  PrinterProfile? profile,
 ) {
-  const dpi = 203;
+  final dpi = profile?.dpi ?? 203;
   final parsed = parseESCPOS(data);
   _mapEscposParserWarnings(parsed, diagnostics);
   if (parsed.unrecoverableFramingError) {
@@ -505,12 +592,12 @@ PreviewFromBytesResult _previewEscpos(
   }
   _appendEscposCommandDiagnostics(parsed, diagnostics);
 
-  final width = toDots(receiptWidthMm, Unit.mm, dpi);
+  final width = profile?.dotsPerLine ?? toDots(receiptWidthMm, Unit.mm, dpi);
   diagnostics.add(
     PreviewDiagnostic(
       code: 'approximated',
       message: 'ESC/POS stream has no label SIZE; canvas width uses '
-          '${receiptWidthMm}mm → $width dots (simulated preview layout).',
+          '$width dots (simulated preview layout).',
     ),
   );
 
@@ -541,6 +628,7 @@ PreviewFromBytesResult _previewEscpos(
     dpi: dpi,
   );
   final scene = PreviewScene.fromResolved(job, languageName: 'ESC/POS');
+  _appendProfileCanvasDiagnostics(scene, profile, diagnostics);
   final fidelity =
       _fidelityFromDiagnostics(diagnostics, parsed.elements.isEmpty);
 
@@ -555,6 +643,30 @@ PreviewFromBytesResult _previewEscpos(
     effectiveWidthDots: scene.widthDots,
     effectiveHeightDots: scene.heightDots,
   );
+}
+
+void _appendProfileCanvasDiagnostics(
+  PreviewScene scene,
+  PrinterProfile? profile,
+  List<PreviewDiagnostic> diagnostics,
+) {
+  if (profile == null) return;
+  if (scene.widthDots > profile.dotsPerLine) {
+    diagnostics.add(PreviewDiagnostic(
+      code: 'limitation',
+      message: 'Canvas width ${scene.widthDots} dots exceeds the selected '
+          'printhead width ${profile.dotsPerLine}; hardware may clip.',
+    ));
+  }
+  final mediaHeight = profile.paperHeightMm;
+  final pitch = profile.dotsPerMm ?? profile.dpi / 25.4;
+  if (scene.languageName != 'ESC/POS' && mediaHeight != null &&
+      scene.heightDots > (mediaHeight * pitch).round()) {
+    diagnostics.add(const PreviewDiagnostic(
+      code: 'limitation',
+      message: 'Canvas exceeds selected fixed media height; hardware may clip.',
+    ));
+  }
 }
 
 ResolvedLabel _resolvedFromParsed({

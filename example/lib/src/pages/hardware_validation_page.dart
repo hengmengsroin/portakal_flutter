@@ -1254,6 +1254,11 @@ class _HardwareValidationPageState extends State<HardwareValidationPage> {
                       '• Write Start: ${diag.startTime.toIso8601String().substring(11, 23)} • Duration: ${diag.duration.inMilliseconds}ms',
                       style: const TextStyle(fontSize: 11),
                     ),
+                    if (diag.isSuccess && diag.duration.inMicroseconds > 0)
+                      Text(
+                        '• Transport throughput: ${(diag.byteCount * 1000000 / diag.duration.inMicroseconds).toStringAsFixed(0)} B/s (not physical print speed)',
+                        style: const TextStyle(fontSize: 11),
+                      ),
                     Row(
                       children: [
                         const Text(

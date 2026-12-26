@@ -48,6 +48,7 @@ class LabJob {
   PreviewFromBytesResult? inspect({
     ExampleProtocol? protocol,
     double receiptWidthMm = 80,
+    PrinterProfile? printerProfile,
   }) {
     if (bytes.length > maxLabPreviewBytes) return null;
     final selected = switch (protocol) {
@@ -62,6 +63,7 @@ class LabJob {
       bytes,
       protocol: selected,
       receiptWidthMm: receiptWidthMm,
+      printerProfile: printerProfile,
     );
   }
 }
@@ -85,6 +87,11 @@ class LabSimulationResult {
   final int acknowledgedBytes;
   final int writeCalls;
   final String receivedSha256;
+  final int elapsedMicroseconds;
+
+  /// In-memory simulation throughput only, not Bluetooth or printer speed.
+  double? get virtualBytesPerSecond => elapsedMicroseconds <= 0
+      ? null : receivedBytes * 1000000 / elapsedMicroseconds;
 
   const LabSimulationResult({
     required this.outcome,
@@ -92,6 +99,7 @@ class LabSimulationResult {
     required this.acknowledgedBytes,
     required this.writeCalls,
     required this.receivedSha256,
+    this.elapsedMicroseconds = 0,
   });
 }
 
@@ -100,9 +108,20 @@ class LabSimulationResult {
 Future<LabSimulationResult> simulateLabJob(
   LabJob job, {
   required LabFailureMode mode,
-  int chunkSize = 512,
+  int? chunkSize,
+  PrinterProfile? printerProfile,
 }) async {
+  final selectedChunk = chunkSize ?? printerProfile?.chunkSize ?? 512;
+  final delay = printerProfile?.chunkDelayMs ?? 0;
+  if (selectedChunk <= 0 || selectedChunk > maxLabJobBytes || delay < 0 || delay > 5000) {
+    throw const FormatException('Chunk size must be positive and delay non-negative.');
+  }
+  final writes = (job.bytes.length + selectedChunk - 1) ~/ selectedChunk;
+  if ((writes - 1) * delay > 5000) {
+    throw const FormatException('Virtual pacing exceeds five seconds. Use a larger chunk or shorter delay.');
+  }
   final sink = _VirtualSink(mode);
+  final timer = Stopwatch()..start();
   LabWriteOutcome outcome;
   var acknowledged = 0;
   try {
@@ -110,7 +129,7 @@ Future<LabSimulationResult> simulateLabJob(
       sink,
       job.bytes,
       connectionRetry: const RetryOptions(maxRetries: 0, initialDelay: 0),
-      chunks: ChunkOptions(chunkSize: chunkSize),
+      chunks: ChunkOptions(chunkSize: selectedChunk, chunkDelay: delay),
     );
     outcome = LabWriteOutcome.accepted;
     acknowledged = job.bytes.length;
@@ -120,6 +139,7 @@ Future<LabSimulationResult> simulateLabJob(
   } on _VirtualConnectionFailure {
     outcome = LabWriteOutcome.rejected;
   }
+  timer.stop();
   final received = sink.received.takeBytes();
   return LabSimulationResult(
     outcome: outcome,
@@ -127,6 +147,7 @@ Future<LabSimulationResult> simulateLabJob(
     acknowledgedBytes: acknowledged,
     writeCalls: sink.writeCalls,
     receivedSha256: calculateSha256(received),
+    elapsedMicroseconds: timer.elapsedMicroseconds,
   );
 }
 

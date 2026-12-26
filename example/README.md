@@ -106,3 +106,20 @@ Tap the **Hardware Validation Bench** icon in the gallery, or **Open Physical Pr
         ↓
 6. Export Verified Session JSON (Telemetry, Diagnostics, Golden SHAs)
 ```
+
+### Printer calibration and diagnostics
+
+Open **Printer profile & preview calibration** in Virtual Print Lab.
+Choose a reusable catalog profile or a virtual 203/300 DPI TSPL profile;
+override dots/mm, explicit polarity and virtual chunk size. Apps may also
+pass a custom immutable `PrinterProfile` as `initialProfile` when opening
+the lab. The profile's fixed media and printhead limits inform clipping
+warnings. These values are session-local, not persisted by the example.
+
+Expand **Layout and barcode diagnostics** to check geometry and code
+layout. Warnings are heuristic: raster-embedded QR/barcodes, printer fonts,
+optical readability and physical printing still need an actual scan/device
+test. Virtual elapsed time and B/s measure only the in-memory simulated
+sink; the physical bench shows transport B/s only after a successful write,
+not paper-printing speed. Profile settings never auto-send, rewrite imported
+bytes, or alter the approved physical bench transport.

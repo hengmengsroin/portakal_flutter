@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Add optional calibrated printer profile for raw-byte preview: exact TSPL dots/mm, explicit bitmap polarity, printable head width and media height diagnostics; preserve default legacy behavior and imported bytes. Add opt-in reusable transport/print preferences without changing compiler output. ZPL uses supplied DPI; CPCL honors session geometry and ESC/POS uses profile head width.
+
 - QR previews choose a smaller alphanumeric matrix for eligible auto-mode uppercase identifiers without reducing the four-module quiet zone (issue #1). Keep existing byte encoding when compaction does not reduce the version. Normalize individually quoted TSPL QR fields and diagnose malformed sizes, ECC and rotation instead of guessing defaults. No printer command output changed.
 
 - Reconstruct horizontal CPCL EG (single-line ASCII hex) and CG (exact-length binary) raster bands; reject malformed or oversized graphics and unsupported vertical framing.

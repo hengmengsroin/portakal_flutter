@@ -141,6 +141,12 @@ TSPLParseResult parseTSPL(String code) {
         final u = cmd.unit ?? 'mm';
         final w = cmd.widthMM ?? 0;
         final h = cmd.heightMM ?? 0;
+        if (!w.isFinite || !h.isFinite || w < 0 || h < 0 ||
+            w > 65535 || h > 65535) {
+          widthDots = 0;
+          heightDots = 0;
+          continue;
+        }
         if (u == 'mm') {
           widthDots = (w / 25.4 * dpi).round();
           heightDots = (h / 25.4 * dpi).round();

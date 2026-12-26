@@ -7,12 +7,15 @@ import 'package:portakal_flutter/portakal_flutter.dart';
 
 import '../examples/example_case.dart';
 import '../print_lab/lab_file_save.dart';
+import '../print_lab/lab_profiles.dart';
+import '../print_lab/lab_diagnostics.dart';
 import '../print_lab/virtual_print_job.dart';
 
 /// Local-only command-stream inspection; no platform printer transport.
 class RawPrintLabPage extends StatefulWidget {
   final Uint8List? initialBytes;
   final ExampleProtocol? initialProtocol;
+  final PrinterProfile? initialProfile;
   final String jobName;
   final LabFileSaver fileSaver;
   final Future<XFile?> Function()? filePicker;
@@ -21,6 +24,7 @@ class RawPrintLabPage extends StatefulWidget {
     super.key,
     this.initialBytes,
     this.initialProtocol,
+    this.initialProfile,
     this.jobName = 'print_job',
     this.fileSaver = saveLabFile,
     this.filePicker,
@@ -40,6 +44,34 @@ class _RawPrintLabPageState extends State<RawPrintLabPage> {
   String _source = 'No job loaded';
   String _protocol = 'auto';
   double _receiptWidth = 80;
+  String _profileId = 'legacy';
+  double? _pitchOverride;
+  bool? _invertOverride;
+  int? _chunkOverride;
+  final _pitch = TextEditingController();
+
+  Map<String, PrinterProfile> get _availableProfiles => {
+    ...labProfiles,
+    if (widget.initialProfile != null) 'custom': widget.initialProfile!,
+  };
+
+  PrinterProfile? get _activeProfile {
+    final base = _availableProfiles[_profileId];
+    return base == null ? null : profileWithPreviewOverrides(base,
+        dotsPerMm: _pitchOverride,
+        tsplBitmapInverted: _invertOverride,
+        chunkSize: _chunkOverride);
+  }
+
+  void _changeProfile(String id) {
+    _profileId = id;
+    _pitchOverride = null;
+    _invertOverride = null;
+    _chunkOverride = null;
+    _pitch.clear();
+    _simulation = null;
+    _refreshPreview();
+  }
   bool _pendingHex = false;
   bool _busy = false;
   LabFailureMode _mode = LabFailureMode.none;
@@ -54,6 +86,11 @@ class _RawPrintLabPageState extends State<RawPrintLabPage> {
   void initState() {
     super.initState();
     _protocol = widget.initialProtocol?.id ?? 'auto';
+    final initialProfile = widget.initialProfile;
+    if (initialProfile != null &&
+        (_protocol == 'auto' || _protocol == initialProfile.language)) {
+      _profileId = 'custom';
+    }
     final initial = widget.initialBytes;
     if (initial != null) {
       try {
@@ -69,6 +106,7 @@ class _RawPrintLabPageState extends State<RawPrintLabPage> {
   @override
   void dispose() {
     _hex.dispose();
+    _pitch.dispose();
     super.dispose();
   }
 
@@ -81,6 +119,7 @@ class _RawPrintLabPageState extends State<RawPrintLabPage> {
       _preview = job.inspect(
         protocol: _selectedProtocol,
         receiptWidthMm: _receiptWidth,
+        printerProfile: _activeProfile,
       );
       if (_preview == null) {
         _previewError = job.bytes.length > maxLabPreviewBytes
@@ -157,13 +196,14 @@ class _RawPrintLabPageState extends State<RawPrintLabPage> {
     if (!_canUseJob) return;
     final job = _job!;
     final mode = _mode;
+    final profile = _activeProfile;
     setState(() {
       _busy = true;
       _simulation = null;
       _error = null;
     });
     try {
-      final result = await simulateLabJob(job, mode: mode);
+      final result = await simulateLabJob(job, mode: mode, printerProfile: profile);
       if (mounted) setState(() => _simulation = result);
     } catch (error) {
       if (mounted) setState(() => _error = '$error');
@@ -319,8 +359,13 @@ class _RawPrintLabPageState extends State<RawPrintLabPage> {
                     if (value == null) return;
                     setState(() {
                       _protocol = value;
-                      _simulation = null;
-                      _refreshPreview();
+                      final base = _availableProfiles[_profileId];
+                      if (base != null && value != 'auto' && base.language != value) {
+                        _changeProfile('legacy');
+                      } else {
+                        _simulation = null;
+                        _refreshPreview();
+                      }
                     });
                   },
           ),
@@ -346,6 +391,97 @@ class _RawPrintLabPageState extends State<RawPrintLabPage> {
                       _refreshPreview();
                     });
                   },
+          ),
+          ExpansionTile(
+            title: const Text('Printer profile & preview calibration'),
+            subtitle: Text(_activeProfile?.name ?? 'Legacy assumptions (no profile)'),
+            children: [
+              DropdownButtonFormField<String>(
+                key: ValueKey('lab_profile_${_protocol}_$_profileId'),
+                initialValue: _profileId,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Preview profile'),
+                items: [
+                  const DropdownMenuItem(value: 'legacy', child: Text('Legacy / no profile')),
+                  for (final entry in _availableProfiles.entries)
+                    if (_protocol == 'auto' || entry.value.language == _protocol)
+                      DropdownMenuItem(value: entry.key,
+                          child: Text(entry.value.name, overflow: TextOverflow.ellipsis)),
+                ],
+                onChanged: _busy ? null : (value) {
+                  if (value != null) setState(() => _changeProfile(value));
+                },
+              ),
+              if (_activeProfile != null) ...[
+                Text('${_activeProfile!.paperWidth} mm paper • '
+                    '${_activeProfile!.dotsPerLine} printable dots • '
+                    '${_activeProfile!.dpi} nominal DPI'),
+                Text('Pitch: ${(_activeProfile!.dotsPerMm ?? _activeProfile!.dpi / 25.4).toStringAsFixed(3)} dots/mm'),
+                if (_activeProfile!.language == 'tsc') ...[
+                  DropdownButtonFormField<String>(
+                    key: ValueKey('lab_polarity_$_profileId'),
+                    initialValue: _invertOverride == null ? 'profile'
+                        : (_invertOverride! ? 'inverted' : 'normal'),
+                    decoration: const InputDecoration(labelText: 'TSPL bitmap polarity'),
+                    items: const [
+                      DropdownMenuItem(value: 'profile', child: Text('Use profile (or assume 1 = black)')),
+                      DropdownMenuItem(value: 'normal', child: Text('1 = black')),
+                      DropdownMenuItem(value: 'inverted', child: Text('0 = black (inverted)')),
+                    ],
+                    onChanged: _busy ? null : (value) {
+                      if (value == null) return;
+                      setState(() {
+                        _invertOverride = value == 'profile' ? null : value == 'inverted';
+                        _refreshPreview();
+                      });
+                    },
+                  ),
+                  TextField(
+                    controller: _pitch,
+                    enabled: !_busy,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                      labelText: 'Custom dots/mm (optional)',
+                      hintText: 'e.g. 8, 11.8 or 12; submit to apply',
+                    ),
+                    onSubmitted: (value) {
+                      final v = double.tryParse(value);
+                      if (value.trim().isNotEmpty &&
+                          (v == null || !v.isFinite || v <= 0 || v > 400)) {
+                        setState(() => _error = 'Enter positive dots/mm up to 400.');
+                        return;
+                      }
+                      setState(() {
+                        _pitchOverride = v;
+                        _error = null;
+                        _refreshPreview();
+                      });
+                    },
+                  ),
+                ],
+                DropdownButtonFormField<int>(
+                  key: ValueKey('lab_chunk_$_profileId'),
+                  initialValue: _chunkOverride ?? _activeProfile!.chunkSize ?? 512,
+                  decoration: const InputDecoration(labelText: 'Virtual chunk size'),
+                  items: [
+                    for (final size in {20, 128, 256, 512, 1024, 2048, 4096, if (_activeProfile!.chunkSize != null) _activeProfile!.chunkSize!})
+                      DropdownMenuItem(value: size, child: Text('$size bytes')),
+                  ],
+                  onChanged: _busy ? null : (value) {
+                    setState(() {
+                      _chunkOverride = value;
+                      _simulation = null;
+                    });
+                  },
+                ),
+                Text('Connection: ${_activeProfile!.connectionKind?.name ?? "not specified"} • '
+                    'Pacing: ${_activeProfile!.chunkDelayMs ?? 0} ms • '
+                    'Speed: ${_activeProfile!.speed ?? "not specified"} • '
+                    'Density: ${_activeProfile!.density ?? "not specified"}'),
+                const Text('Profile controls affect simulated preview and virtual pacing only. '
+                    'Connection preference, speed and density are device-specific.'),
+              ],
+            ],
           ),
           if (job != null) ...[
             const SizedBox(height: 18),
@@ -377,6 +513,13 @@ class _RawPrintLabPageState extends State<RawPrintLabPage> {
                 SizedBox(
                   height: 320,
                   child: LabelPreview.scene(scene: preview.scene!),
+                ),
+                ExpansionTile(
+                  title: const Text('Layout and barcode diagnostics'),
+                  children: [
+                    for (final note in inspectLabScene(preview.scene!, profile: _activeProfile))
+                      Text('• $note'),
+                  ],
                 ),
               ],
               for (final diagnostic in preview.diagnostics.take(8))
@@ -428,6 +571,9 @@ class _RawPrintLabPageState extends State<RawPrintLabPage> {
               Text(
                 'Acknowledged: ${simulation.acknowledgedBytes} • Writes: ${simulation.writeCalls}',
               ),
+              Text('Virtual elapsed: ${(simulation.elapsedMicroseconds / 1000).toStringAsFixed(2)} ms'),
+              if (simulation.virtualBytesPerSecond != null)
+                Text('Virtual sink: ${simulation.virtualBytesPerSecond!.toStringAsFixed(0)} B/s (not hardware speed)'),
               SelectableText('Received SHA-256: ${simulation.receivedSha256}'),
             ],
             const SizedBox(height: 16),

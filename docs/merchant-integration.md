@@ -83,3 +83,64 @@ invalid encodings and immutable input bytes.
 Acceptance pending: run Core unit tests and analyzer/API snapshot generator,
 Flutter example tests, exact Thnam byte replay for all four label types,
 and physical printer checks. Source review alone is not verification.
+
+## Calibrated preview profiles (next stage)
+
+Use the existing immutable `PrinterProfile` catalog, not a second device
+registry. `paperWidth` is physical media width; `dotsPerLine` is the printable
+head width and must be configured independently. Optional `paperHeightMm`,
+`dotsPerMm`, `tsplBitmapInverted`, `connectionKind`, `chunkSize`,
+`chunkDelayMs`, `speed` and `density` allow applications to keep one
+configuration per verified printer without changing existing defaults.
+
+```dart
+const profile = PrinterProfile(
+  name: 'My calibrated label printer',
+  vendor: 'Custom',
+  language: 'tsc',
+  paperWidth: 80,
+  dotsPerLine: 640,
+  dpi: 203,
+  dotsPerMm: 8,
+  paperHeightMm: 140,
+  tsplBitmapInverted: true, // only after verifying this printer's polarity
+  connectionKind: PrinterConnectionKind.bluetoothLowEnergy,
+  chunkSize: 512,
+  chunkDelayMs: 0,
+  speed: 4,
+  density: 8,
+  features: PrinterFeatures(),
+);
+final preview = previewFromBytes(bytes, printerProfile: profile);
+```
+
+203 DPI is nominal; a configured pitch of 8 produces exactly 640×1120 dots
+for 80×140 mm. At a configured pitch of 12 the same dimensions produce
+960×1680 dots. At 11.8 they produce 944×1652. TSC's
+[TE Series specifications](https://fs.tscprinters.com/system/files/te_series_en_web_20261016.pdf)
+list nominal 8/12 dots/mm; the [user manual](https://fs.tscprinters.com/system/files/31-0650003-00_te200_user_manual_en_c.pdf)
+also lists 11.8 for the 300 DPI dot size, so customize the pitch against the
+actual device. Do not infer pitch from media width or bitmap size.
+
+The preview preserves the old no-profile path. Explicit profile pitch is
+used for TSPL physical SIZE units; dot units and binary data are not rescaled.
+TSPL inversion operates on a decoded pixel copy, never input bytes.
+ZPL preserves explicit dot geometry and uses profile DPI for metadata.
+CPCL preserves the session DPI and WIDTH; ESC/POS uses configured printable
+head width instead of a nominal paper-width approximation. Width and fixed
+stock clipping risk is diagnostic, not a hidden crop or automatic rewrite.
+
+Connection, speed and density are metadata until an application explicitly
+selects a compatible transport and compiler configuration; they do not
+modify existing compiled jobs. Virtual transport honors configured chunks
+and bounded delay, never sends to hardware, and reports local throughput
+separately from a successful physical transport write. No model/connection
+compatibility is inferred. Do not change Thnam's executor, template geometry
+or physical defaults before physical UAT.
+
+The new synthetic fixture tests exercise delivery (640×1120), invoice
+(576×1600), prescription (400×240) and product (320×160) across four protocols
+and normal/compact modes (32 cases). They preserve full ink positions,
+including CR/LF inside raster data and trailing blank receipt stripes. These
+are representative wire fixtures, not exact replay of all Thnam workflows;
+exact source replay and hardware checks remain separate required acceptance.

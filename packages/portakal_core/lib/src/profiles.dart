@@ -4,6 +4,9 @@ enum CutterType { full, partial, none }
 /// Image mode for printer profiles.
 enum ImageMode { raster, line }
 
+/// Connection preference, not an assertion of platform or hardware support.
+enum PrinterConnectionKind { bluetoothLowEnergy, bluetoothClassic, usb, network, system }
+
 /// Printer profile — capabilities and defaults.
 class PrinterProfile {
   final String name;
@@ -15,6 +18,19 @@ class PrinterProfile {
   final int? usbVendorId;
   final PrinterFeatures features;
 
+  /// Exact head pitch; null uses nominal DPI / 25.4 where appropriate.
+  final double? dotsPerMm;
+  /// Fixed label height; null for continuous media or job-defined height.
+  final double? paperHeightMm;
+  /// Decode zero bits as black only when explicitly true. Null is unknown.
+  final bool? tsplBitmapInverted;
+  final PrinterConnectionKind? connectionKind;
+  final int? chunkSize;
+  final int? chunkDelayMs;
+  /// Device-specific settings, not automatically transmitted by preview.
+  final int? speed;
+  final int? density;
+
   const PrinterProfile({
     required this.name,
     required this.vendor,
@@ -24,6 +40,14 @@ class PrinterProfile {
     required this.dpi,
     this.usbVendorId,
     required this.features,
+    this.dotsPerMm,
+    this.paperHeightMm,
+    this.tsplBitmapInverted,
+    this.connectionKind,
+    this.chunkSize,
+    this.chunkDelayMs,
+    this.speed,
+    this.density,
   });
 }
 
@@ -167,6 +191,7 @@ const Map<String, PrinterProfile> printerProfiles = {
     paperWidth: 108,
     dotsPerLine: 864,
     dpi: 203,
+    dotsPerMm: 8,
     usbVendorId: 0x1203,
     features: PrinterFeatures(maxSpeed: 6),
   ),
@@ -177,6 +202,7 @@ const Map<String, PrinterProfile> printerProfiles = {
     paperWidth: 108,
     dotsPerLine: 1276,
     dpi: 300,
+    dotsPerMm: 12,
     usbVendorId: 0x1203,
     features: PrinterFeatures(maxSpeed: 6),
   ),
