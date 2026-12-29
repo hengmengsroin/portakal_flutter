@@ -9,6 +9,19 @@ import 'package:example/src/transport/hardware_printer_transport.dart';
 
 void main() {
   group('Example Gallery & Detail Widget Tests', () {
+    testWidgets('Printable widget lab opens without physical writes',
+        (tester) async {
+      final transport = MockHardwarePrinterTransport();
+      await tester.pumpWidget(
+          MaterialApp(home: ExampleGalleryPage(transport: transport)));
+      await tester.tap(find.byKey(const Key('open_printable_widget_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Printable widget'), findsOneWidget);
+      expect(find.byKey(const Key('capture_printable_widget')), findsOneWidget);
+      expect(find.text('Export print bytes'), findsNothing);
+      expect(transport.transmittedBytes, isEmpty);
+    });
+
     testWidgets(
       'Gallery page renders all category chips, search bar, and example cards',
       (WidgetTester tester) async {

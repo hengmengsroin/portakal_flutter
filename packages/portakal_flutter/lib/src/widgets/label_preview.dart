@@ -283,35 +283,40 @@ class _LabelPreviewPainter extends CustomPainter {
       fontFamily: item.font == '0' ? null : 'monospace',
     );
 
+    // Layout in unscaled local dots; applying the scale to an already
+    // positioned center/right offset moves the anchor a second time.
+    final xScale = math.max(1, item.xScale).toDouble();
+    final maxWidth = item.maxWidth == null
+        ? double.infinity
+        : math.max(0, item.maxWidth!).toDouble() / xScale;
     final painter = TextPainter(
       text: TextSpan(text: item.text, style: textStyle),
       textDirection: TextDirection.ltr,
-    )..layout(maxWidth: (item.maxWidth ?? double.infinity).toDouble());
-
-    double drawX = item.x;
-    if (item.maxWidth != null && item.align == 'center') {
-      drawX = item.x + (item.maxWidth! - painter.width) / 2.0;
-    } else if (item.maxWidth != null && item.align == 'right') {
-      drawX = item.x + item.maxWidth! - painter.width;
-    }
-
-    final drawY = item.y;
-
-    if (item.rotation != 0 || item.xScale != 1) {
+      textAlign: switch (item.align) {
+        'center' => TextAlign.center,
+        'right' => TextAlign.right,
+        _ => TextAlign.left,
+      },
+    );
+    try {
+      painter.layout(
+        minWidth: maxWidth.isFinite ? maxWidth : 0,
+        maxWidth: maxWidth,
+      );
       canvas.save();
-      canvas.translate(item.x, item.y);
-      if (item.rotation != 0) {
-        canvas.rotate((item.rotation * math.pi) / 180.0);
+      try {
+        canvas.translate(item.x, item.y);
+        if (item.rotation != 0) {
+          canvas.rotate((item.rotation * math.pi) / 180.0);
+        }
+        canvas.scale(xScale, 1.0);
+        painter.paint(canvas, Offset.zero);
+      } finally {
+        canvas.restore();
       }
-      if (item.xScale != 1) {
-        canvas.scale(item.xScale.toDouble(), 1.0);
-      }
-      painter.paint(canvas, Offset(drawX - item.x, drawY - item.y));
-      canvas.restore();
-    } else {
-      painter.paint(canvas, Offset(drawX, drawY));
+    } finally {
+      painter.dispose();
     }
-    painter.dispose();
   }
 
   void _drawRect(Canvas canvas, PreviewRectItem item) {
@@ -411,7 +416,9 @@ class _LabelPreviewPainter extends CustomPainter {
         : Rect.fromLTWH(item.x, item.y, item.width, item.height);
     canvas.drawRect(bgRect, bgPaint);
 
-    final barPaint = Paint()..color = Colors.black;
+    final barPaint = Paint()
+      ..color = Colors.black
+      ..isAntiAlias = false;
     for (final bar in item.bars) {
       final rect = isRotated
           ? Rect.fromLTWH(
@@ -471,7 +478,9 @@ class _LabelPreviewPainter extends CustomPainter {
         : Rect.fromLTWH(item.x, item.y, item.width, item.height);
     canvas.drawRect(bgRect, Paint()..color = Colors.white);
 
-    final modulePaint = Paint()..color = Colors.black;
+    final modulePaint = Paint()
+      ..color = Colors.black
+      ..isAntiAlias = false;
     for (final m in item.modules) {
       final rect = isRotated
           ? Rect.fromLTWH(
@@ -550,7 +559,9 @@ class _LabelPreviewPainter extends CustomPainter {
   }
 
   void _drawBitmap(Canvas canvas, PreviewBitmapItem item) {
-    final paint = Paint()..color = Colors.black;
+    final paint = Paint()
+      ..color = Colors.black
+      ..isAntiAlias = false;
     for (final span in item.spans) {
       canvas.drawRect(
         Rect.fromLTWH(

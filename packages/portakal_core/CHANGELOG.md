@@ -1,5 +1,7 @@
 ## 1.5.0
 
+- Correct native barcode center/right anchors, including rotated barcode previews, without changing transmitted bytes.
+
 - Add public `inspectPrintScene`, `preflightPrintJob`, and `planPrintTransfer` with structured advisory diagnostics, clipping, barcode layout checks and transfer sizing.
 - Add `writePrintBatch` with progress, defensive snapshots and conservative stopped-job reporting.
 - Preserve existing single-job transport, compiler, parser, and preview bytes; no new runtime dependencies.
