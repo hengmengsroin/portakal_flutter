@@ -11,7 +11,7 @@ set -euo pipefail
 # not depend on pub.dev network availability.
 # -----------------------------------------------------------------------------
 
-TARGET_VERSION="1.4.0"
+TARGET_VERSION="1.5.0"
 WORK_DIR=$(mktemp -d /tmp/portakal_hosted_smoke.XXXXXX)
 
 cleanup() {

@@ -130,6 +130,20 @@ await socket.close();
 
 ---
 
+## Print preflight and safe batch printing (1.5)
+
+Use `preflightPrintJob(bytes, protocol: ..., printerProfile: ...)` to inspect
+raw TSPL, CPCL, ESC/POS and ZPL jobs before sending. It reports parser fidelity,
+clipping and barcode layout advisories, plus planned chunks and minimum pacing.
+Use `inspectPrintScene` for an already-resolved preview from any AST protocol.
+These are simulated diagnostics, not physical scan or print verification.
+
+Use `writePrintBatch(transport, jobs, onProgress: ...)` to send explicit jobs
+in order and stop at the first failure. No uncertain physical write is
+automatically replayed; accepted bytes are not proof of paper output.
+
+[Version 1.5.0 guide](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/releases/1.5.0.md).
+
 ## Credits & Acknowledgments
 
 Portakal Core is part of the Portakal ecosystem, inspired by and ported from the original TypeScript [portakal](https://github.com/productdevbook/portakal) SDK created by [@productdevbook](https://github.com/productdevbook). Special thanks to the original author and contributors.

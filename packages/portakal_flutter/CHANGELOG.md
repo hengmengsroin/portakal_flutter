@@ -1,3 +1,8 @@
+## 1.5.0
+
+- Re-export the Core print preflight, transfer plan, and safe batch transmission APIs.
+- Update Core dependency to ^1.5.0 in lockstep.
+
 ## 1.4.0
 
 ### Fixed

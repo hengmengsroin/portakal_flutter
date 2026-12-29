@@ -1,5 +1,11 @@
 # Portakal Changelog
 
+## 1.5.0
+
+- Public preflight for raw TSPL, CPCL, ESC/POS, and ZPL jobs with clipping, barcode/QR layout advisories, bounded inspection, parser fidelity, and transfer planning.
+- Safe ordered batch transmission using existing connection-only retry logic; stop on the first failure, report acknowledged jobs and uncertain chunk counts, and never automatically replay.
+- Print Lab reuses the SDK's geometry diagnostics and transfer plan. Existing bytes, builders and profiles remain compatible.
+
 ## 1.4.0
 
 Portakal 1.4 introduces **calibrated printer profiles**, **CPCL/ZPL raster preview reconstruction**, **merchant-safe delivery**, and **bounded Flutter preview layout** across `portakal_core` and `portakal_flutter` in lockstep.

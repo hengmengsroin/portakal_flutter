@@ -223,3 +223,114 @@ const usbVendorIds = (
   honeywell: 0x0C2E,
   sato: 0x0828,
 );
+
+/// Outcome of a failed job in a batch. Neither is physical print confirmation.
+enum PrintBatchFailureKind { rejectedBeforeWrite, outcomeUnknown }
+
+/// Progress after a whole job has been accepted by the transport.
+class PrintBatchProgress {
+  final int acceptedJobs;
+  final int totalJobs;
+  final int acceptedBytes;
+  const PrintBatchProgress({
+    required this.acceptedJobs,
+    required this.totalJobs,
+    required this.acceptedBytes,
+  });
+}
+
+/// A stopped batch identifies the exact job and the conservative byte count.
+class PrintBatchFailure {
+  final PrintBatchFailureKind kind;
+  final int jobIndex;
+  final int bytesAcceptedByTransport;
+  final Object cause;
+
+  const PrintBatchFailure({
+    required this.kind,
+    required this.jobIndex,
+    required this.bytesAcceptedByTransport,
+    required this.cause,
+  });
+}
+
+/// Result of one explicit batch. Accepted means transport acceptance only.
+class PrintBatchResult {
+  final PrintBatchProgress progress;
+  final PrintBatchFailure? failure;
+
+  const PrintBatchResult({required this.progress, this.failure});
+  bool get completed =>
+      failure == null && progress.acceptedJobs == progress.totalJobs;
+
+  /// Jobs after the failed job that were never attempted.
+  int get notStartedJobs =>
+      progress.totalJobs - progress.acceptedJobs - (failure == null ? 0 : 1);
+}
+
+/// Sends explicit jobs sequentially, with progress and conservative error
+/// accounting. Snapshots every input before attempting connection. Stops at
+/// first failure and never automatically replays an uncertain job or starts
+/// later jobs. The caller owns printer serialization and recovery; a new
+/// call is never blocked by persistent batch state.
+///
+/// [onProgress] runs after each accepted job; observer exceptions are ignored
+/// so UI reporting cannot change delivery outcomes. This does not confirm
+/// paper output. Use the returned failure to decide manually whether to
+/// reprint, and never assume the failed job was not printed.
+Future<PrintBatchResult> writePrintBatch(
+  PrinterTransport transport,
+  List<Uint8List> jobs, {
+  RetryOptions connectionRetry = const RetryOptions(),
+  ChunkOptions? chunks,
+  void Function(PrintBatchProgress)? onProgress,
+}) async {
+  _validateRetry(connectionRetry);
+  if (chunks != null) _validateChunks(chunks);
+  if (jobs.any((job) => job.isEmpty)) {
+    throw ArgumentError('Batch print jobs must not be empty.');
+  }
+  final payloads = jobs.map(Uint8List.fromList).toList(growable: false);
+  var acceptedJobs = 0;
+  var acceptedBytes = 0;
+  PrintBatchProgress progress() => PrintBatchProgress(
+    acceptedJobs: acceptedJobs,
+    totalJobs: payloads.length,
+    acceptedBytes: acceptedBytes,
+  );
+
+  for (var i = 0; i < payloads.length; i++) {
+    final bytes = payloads[i];
+    try {
+      await writePrintJob(
+        transport,
+        bytes,
+        connectionRetry: connectionRetry,
+        chunks: chunks,
+      );
+    } catch (error) {
+      final uncertain = error is PrintOutcomeUnknownError;
+      return PrintBatchResult(
+        progress: progress(),
+        failure: PrintBatchFailure(
+          kind: uncertain
+              ? PrintBatchFailureKind.outcomeUnknown
+              : PrintBatchFailureKind.rejectedBeforeWrite,
+          jobIndex: i,
+          bytesAcceptedByTransport: uncertain
+              ? error.bytesAcceptedByTransport
+              : 0,
+          cause: error,
+        ),
+      );
+    }
+    acceptedJobs++;
+    acceptedBytes += bytes.length;
+    try {
+      onProgress?.call(progress());
+    } catch (_) {
+      // An observer cannot convert accepted delivery into a failed write.
+    }
+  }
+  return PrintBatchResult(progress: progress());
+}

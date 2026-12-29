@@ -282,6 +282,14 @@ class _RawPrintLabPageState extends State<RawPrintLabPage> {
   Widget build(BuildContext context) {
     final job = _job;
     final preview = _preview;
+    final chunkSize = _chunkOverride ?? _activeProfile?.chunkSize ?? 512;
+    final chunkDelay = _activeProfile?.chunkDelayMs ?? 0;
+    final transfer = job == null || chunkSize <= 0 || chunkDelay < 0
+        ? null
+        : planPrintTransfer(
+            job.bytes.length,
+            chunks: ChunkOptions(chunkSize: chunkSize, chunkDelay: chunkDelay),
+          );
     final simulation = _simulation;
     return Scaffold(
       appBar: AppBar(title: const Text('Virtual Print Lab')),
@@ -490,6 +498,12 @@ class _RawPrintLabPageState extends State<RawPrintLabPage> {
               style: Theme.of(context).textTheme.titleMedium,
             ),
             Text('${job.bytes.length} bytes'),
+            if (transfer != null)
+              Text('${transfer.chunkCount} ${transfer.chunkCount == 1 ? 'write' : 'writes'} • '
+                  '${transfer.pacingMilliseconds.toStringAsFixed(0)} ms minimum pacing '
+                  '(excludes transport latency)')
+            else
+              const Text('Invalid transfer settings; correct the printer profile.'),
             SelectableText('SHA-256: ${job.sha256}'),
             SelectableText(
               '${_hexPreview(job.bytes)}${job.bytes.length > 128 ? ' …' : ''}',
