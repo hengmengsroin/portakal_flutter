@@ -4,6 +4,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:portakal_flutter/portakal_flutter.dart';
 
 void main() {
+  test('preflight and transfer plan are exported by Flutter package', () {
+    final bytes = Uint8List.fromList(
+      'SIZE 40 mm,30 mm\nBOX 0,0,8,8,1\nPRINT 1\n'.codeUnits,
+    );
+    final report = preflightPrintJob(bytes, protocol: PreviewByteProtocol.tsc);
+    expect(report.preview?.scene, isNotNull);
+    expect(report.transfer.byteCount, bytes.length);
+    expect(report.transfer.chunkCount, 1);
+  });
+
   group('LabelPreview widget tests', () {
     testWidgets('renders basic label without exception', (
       WidgetTester tester,

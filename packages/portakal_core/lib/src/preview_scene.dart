@@ -798,9 +798,16 @@ class PreviewScene {
 
           final totalWidth = currentX + qzOffset;
 
+          final (left, top) = _barcodeOrigin(
+            x,
+            y,
+            totalWidth,
+            rot,
+            o.alignment,
+          );
           return PreviewBarcodeItem(
-            x: x,
-            y: y,
+            x: left,
+            y: top,
             width: totalWidth,
             height: h,
             rotation: rot,
@@ -815,9 +822,10 @@ class PreviewScene {
         // Fallback placeholder
         final labelText = 'BARCODE: ${el.content}';
         final w = max(100.0, labelText.length * 8.0);
+        final (left, top) = _barcodeOrigin(x, y, w, rot, o.alignment);
         return PreviewPlaceholderItem(
-          x: x,
-          y: y,
+          x: left,
+          y: top,
           width: w,
           height: h,
           rotation: rot,
@@ -1032,6 +1040,34 @@ class PreviewScene {
       }
     }
     return List.unmodifiable(spans);
+  }
+
+  // The native alignment anchor belongs to the rotated local X axis.
+  // TSPL codes 0/1 = left, 2 = center, 3 = right. Keep the existing
+  // preview quiet-zone footprint; printer firmware may use different metrics.
+  static (double, double) _barcodeOrigin(
+    double x,
+    double y,
+    double width,
+    int rotation,
+    int? alignment,
+  ) {
+    final shift = switch (alignment) {
+      2 => width / 2,
+      3 => width,
+      _ => 0.0,
+    };
+    if (shift == 0) return (x, y);
+    return switch (rotation % 360) {
+      0 => (x - shift, y),
+      90 => (x, y - shift),
+      180 => (x + shift, y),
+      270 => (x, y + shift),
+      _ => (
+          x - shift * cos(rotation * pi / 180),
+          y - shift * sin(rotation * pi / 180),
+        ),
+    };
   }
 
   static int _getBarcodeQuietZone(String type) {

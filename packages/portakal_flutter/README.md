@@ -105,6 +105,39 @@ Do not let a successful preview authorize a retry or imply successful printing.
 For repeated rebuilds and scrollable galleries, create the scene once when
 the job changes, then reuse `LabelPreview.scene` and a lazy list/grid builder.
 
+### Printable Flutter widgets (1.5)
+
+Place the existing receipt or label inside a mounted, painted
+`RepaintBoundary(key: boundaryKey, child: receipt)`. From an explicit
+preview action (after paint), capture once at the calibrated head width:
+
+```dart
+final job = await capturePrintableWidget(
+  boundaryKey,
+  widthDots: profile.dotsPerLine,
+  dpi: profile.dpi,
+);
+// Render the immutable bitmap; wrap in InteractiveViewer for zoom.
+final preview = PrintableWidgetPreview(job: job);
+// Send this exact job only after approval using the app's transport.
+final bytes = job.compile(PreviewByteProtocol.escpos);
+```
+
+ESC/POS, TSPL, CPCL and ZPL use the **same packed monochrome raster**.
+Capture width is independent of screen DPR and must be divisible by eight
+(up to 2048 dots); optional `heightDots` pads fixed media with white and
+rejects clipping. Capture is bounded to 2 million pixels by default
+(maximum 4 million and 8192 rows), uses straight RGBA alpha on white,
+and rejects invalid size, unsupported dithering, or a missing boundary.
+The capture must be of a visible painted source; capture again after changing
+the layout or print settings. Platform views may not be captured by Flutter.
+The device's configured media, origin, direction and physical darkness still
+apply; set TSPL `tsplBitmapInverted` only to the calibrated polarity. ESC/POS
+contains no automatic cutter, and CPCL explicitly advances the form. This API
+does not open connections, send, or automatically retry. Barcode scanability
+requires a physical scan test. Existing command-based `LabelPreview` remains
+available; it uses approximate printer-font metrics.
+
 ### Simple Mode (Non-Interactive)
 
 For automated background batch jobs or quick testing where visual preview is not required, `tsc.compile(builder)` remains fully supported.
@@ -192,6 +225,20 @@ Widget buildReceiptView() {
 - [Issue Tracker](https://github.com/hengmengsroin/portakal_flutter/issues)
 
 ---
+
+## Print preflight and safe batch printing (1.5)
+
+Use `preflightPrintJob(bytes, protocol: ..., printerProfile: ...)` to inspect
+raw TSPL, CPCL, ESC/POS and ZPL jobs before sending. It reports parser fidelity,
+clipping and barcode layout advisories, plus planned chunks and minimum pacing.
+Use `inspectPrintScene` for an already-resolved preview from any AST protocol.
+These are simulated diagnostics, not physical scan or print verification.
+
+Use `writePrintBatch(transport, jobs, onProgress: ...)` to send explicit jobs
+in order and stop at the first failure. No uncertain physical write is
+automatically replayed; accepted bytes are not proof of paper output.
+
+[Version 1.5.0 guide](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/releases/1.5.0.md).
 
 ## Credits & Acknowledgments
 

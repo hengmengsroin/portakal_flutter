@@ -116,8 +116,9 @@ Future<LabSimulationResult> simulateLabJob(
   if (selectedChunk <= 0 || selectedChunk > maxLabJobBytes || delay < 0 || delay > 5000) {
     throw const FormatException('Chunk size must be positive and delay non-negative.');
   }
-  final writes = (job.bytes.length + selectedChunk - 1) ~/ selectedChunk;
-  if ((writes - 1) * delay > 5000) {
+  final plan = planPrintTransfer(job.bytes.length,
+      chunks: ChunkOptions(chunkSize: selectedChunk, chunkDelay: delay));
+  if (plan.pacingMilliseconds > 5000) {
     throw const FormatException('Virtual pacing exceeds five seconds. Use a larger chunk or shorter delay.');
   }
   final sink = _VirtualSink(mode);
@@ -129,7 +130,7 @@ Future<LabSimulationResult> simulateLabJob(
       sink,
       job.bytes,
       connectionRetry: const RetryOptions(maxRetries: 0, initialDelay: 0),
-      chunks: ChunkOptions(chunkSize: selectedChunk, chunkDelay: delay),
+      chunks: plan.chunks,
     );
     outcome = LabWriteOutcome.accepted;
     acknowledged = job.bytes.length;

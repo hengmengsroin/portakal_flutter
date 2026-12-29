@@ -39,9 +39,13 @@ String _renderItem(PreviewItem item) {
           item.svgAnchor != 'start' ? ' text-anchor="${item.svgAnchor}"' : '';
       final fill = item.isReverse ? '#fff' : '#000';
 
+      // The transform scales around the original coordinate. Keep the
+      // center/right anchor in final dots, not multiplied a second time.
+      final textAnchorX = item.x +
+          (item.textAnchorX - item.x) / (item.xScale > 0 ? item.xScale : 1);
       final lines = item.text.split('\n');
       if (lines.length <= 1) {
-        return '<text x="${_fmt(item.textAnchorX)}" y="${_fmt(item.svgY)}" fill="$fill" font-size="${item.fontSize}" font-weight="$weight" font-family="$ff"$anchor$decoration$transform>${_escapeXml(item.text)}</text>';
+        return '<text x="${_fmt(textAnchorX)}" y="${_fmt(item.svgY)}" fill="$fill" font-size="${item.fontSize}" font-weight="$weight" font-family="$ff"$anchor$decoration$transform>${_escapeXml(item.text)}</text>';
       }
 
       final tspans = StringBuffer();
@@ -49,11 +53,11 @@ String _renderItem(PreviewItem item) {
       for (var i = 0; i < lines.length; i++) {
         final dy = i == 0 ? '0' : _fmt(lineHeight);
         tspans.write(
-          '<tspan x="${_fmt(item.textAnchorX)}" dy="$dy">${_escapeXml(lines[i])}</tspan>',
+          '<tspan x="${_fmt(textAnchorX)}" dy="$dy">${_escapeXml(lines[i])}</tspan>',
         );
       }
 
-      return '<text x="${_fmt(item.textAnchorX)}" y="${_fmt(item.svgY)}" fill="$fill" font-size="${item.fontSize}" font-weight="$weight" font-family="$ff"$anchor$decoration$transform>$tspans</text>';
+      return '<text x="${_fmt(textAnchorX)}" y="${_fmt(item.svgY)}" fill="$fill" font-size="${item.fontSize}" font-weight="$weight" font-family="$ff"$anchor$decoration$transform>$tspans</text>';
 
     case PreviewRectItem():
       final colorHex = item.color == PreviewColor.white ? '#fff' : '#000';

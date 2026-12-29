@@ -40,6 +40,7 @@ void main() {
     )));
     expect(find.text('640 × 1120 dots, 203 DPI'), findsOneWidget);
     expect(find.text('Calibrated test head'), findsOneWidget);
+    expect(find.textContaining('1 write • 0 ms minimum pacing'), findsOneWidget);
     await tester.tap(find.text('Layout and barcode diagnostics'));
     await tester.pumpAndSettle();
     expect(find.textContaining('embedded barcodes cannot be assessed'), findsOneWidget);

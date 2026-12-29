@@ -91,6 +91,37 @@ Future<List<int>> _samplePixels(
 }
 
 void main() {
+  testWidgets('scaled center and right text respect their final dot bounds',
+      (tester) async {
+    for (final align in ['center', 'right']) {
+      final scene = PreviewScene.fromBuilder(
+        label(const LabelConfig(width: 200, height: 100, unit: Unit.dot)).text(
+            'AA\nA',
+            TextOptions(x: 20, y: 15, xScale: 2, maxWidth: 100, align: align)),
+      );
+      await tester.pumpWidget(
+          _host(scene, size: const Size(200, 100), showMeta: false));
+      // Read actual rendered pixels: ignore the canvas border.
+      final samples = [
+        for (var y = 5; y < 80; y++)
+          for (var x = 5; x < 195; x++) Offset(x.toDouble(), y.toDouble()),
+      ];
+      final pixels = await _samplePixels(tester, samples);
+      final inkXs = [
+        for (var i = 0; i < samples.length; i++)
+          if (pixels[i] == 0x000000ff) samples[i].dx,
+      ]..sort();
+      expect(inkXs, isNotEmpty);
+      expect(inkXs.first, greaterThanOrEqualTo(20));
+      expect(inkXs.last, lessThan(122));
+      if (align == 'center') {
+        expect((inkXs.first + inkXs.last) / 2, closeTo(70, 3));
+      } else {
+        expect(inkXs.last, closeTo(119, 3));
+      }
+    }
+  });
+
   testWidgets('compact QR quiet zone does not hide adjoining label content',
       (tester) async {
     const productId = 'BN000000005360600101P1AL040000000002';

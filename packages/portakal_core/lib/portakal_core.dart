@@ -23,6 +23,7 @@ export 'src/preview.dart';
 export 'src/preview_scene.dart';
 export 'src/preview_from_bytes.dart';
 export 'src/validate.dart';
+export 'src/preflight.dart';
 
 // Cross-compilation & Markup
 export 'src/convert.dart';

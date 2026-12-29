@@ -1,3 +1,11 @@
+## 1.5.0
+
+- Add bounded single-capture Flutter widget-to-monochrome printing and immutable raster preview with four native protocols.
+- Correct scaled center/right text positioning and multi-line alignment; use crisp, unsmoothed bitmap/barcode/QR painting.
+
+- Re-export the Core print preflight, transfer plan, and safe batch transmission APIs.
+- Update Core dependency to ^1.5.0 in lockstep.
+
 ## 1.4.0
 
 ### Fixed
