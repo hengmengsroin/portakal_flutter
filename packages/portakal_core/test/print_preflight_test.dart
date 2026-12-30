@@ -193,7 +193,8 @@ void main() {
       ],
     );
     expect(
-      inspectPrintScene(scene).issues
+      inspectPrintScene(scene)
+          .issues
           .any((i) => i.code == PrintPreflightCode.rasterCodesUnknown),
       isTrue,
     );

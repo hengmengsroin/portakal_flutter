@@ -25,6 +25,22 @@ dart pub add portakal_core
 
 ---
 
+## Complete Feature Overview (v1.5.0)
+
+| Capability | Key APIs | Summary |
+| :--- | :--- | :--- |
+| **Universal AST & Hybrid Layout DX** | `label`, `sequentialLabel`, `row`, `rowCells`, `table`, `divider`, `space`, `BarcodeSymbology` | Exact-coordinate and sequential document-style authoring with semantic rows, tables, dividers, and typed barcodes. |
+| **9 Printer Languages** | `tsc`, `zpl`, `epl`, `escpos`, `cpcl`, `dpl`, `ipl`, `sbpl`, `starprnt`, `convert` | Byte-native compilers, 9 protocol-native fluent builders, 9 diagnostic parsers, and cross-compilation helpers. |
+| **Preview-Before-Print** | `builder.resolve()`, `ResolvedLabel.snapshot()`, `PreviewScene`, `renderPreview`, `LabelPreview` | Freeze once into an immutable job, inspect via SVG or Flutter widget (all `BoxFit` modes, bounded metadata), and compile the same job. |
+| **Printable Flutter Widgets** | `capturePrintableWidget`, `PrintableWidgetPreview` | Bounded single-capture of any mounted Flutter `RepaintBoundary` (including Khmer, CJK, and complex UI) to an immutable monochrome raster compiled to ESC/POS, TSPL, CPCL, or ZPL. |
+| **Raw Byte-Stream Preview** | `previewFromBytes`, `parseTSPLFromBytes`, `parseCPCLFromBytes`, `PrinterProfile` | Reconstruct `PreviewScene` from raw TSC/TSPL, CPCL, ESC/POS, and single-label ZPL `^GFA` raster bytes with calibrated profiles and structured diagnostics. |
+| **Print Preflight & Transfer Planning** | `preflightPrintJob`, `inspectPrintScene`, `planPrintTransfer` | Advisory clipping, barcode/QR layout checks, parser fidelity reporting, chunk sizing, and minimum pacing before sending. |
+| **Merchant-Safe Single & Batch Delivery** | `PrinterTransport`, `chunkedWrite`, `writePrintJob`, `writePrintBatch`, `PrintOutcomeUnknownError` | Connection-only retries, snapshotted ordered batches that stop on first failure, progress callbacks, and zero automatic replay of uncertain writes. |
+| **Printhead Calibration & Native Planning** | `createPrintCalibrationTarget`, `planNativeRendering` | Printable 203/300-DPI calibration targets with rulers, edge marks, fine lines, QR, and Code 128; opt-in Latin text/Code 128 vs raster planning (disabled until hardware-verified). |
+| **Encodings, Bitmaps & Profiles** | `getEncoder`, `imageToMonochrome`, `getProfile`, `findByVendorId`, `findByLanguage` | CP437, CP850, CP857, CP858 (€), CP866, CP1252, and UTF-8; Floyd-Steinberg/Atkinson/Bayer/Threshold dithering; printer profile lookup. |
+
+---
+
 ## 30-Second Quick Starts
 
 ### 1. Flutter Interactive Quick Start (`portakal_flutter`)
@@ -286,6 +302,83 @@ try {
 
 ---
 
+## Printable Flutter Widgets
+
+Capture complex Flutter layouts (including Khmer, Thai, Japanese, and custom typography) directly from a mounted `RepaintBoundary` into an immutable monochrome raster, preview it, and compile the exact same raster to **ESC/POS, TSPL, CPCL, or ZPL**:
+
+```dart
+final job = await capturePrintableWidget(
+  boundaryKey,
+  widthDots: profile.dotsPerLine,
+  dpi: profile.dpi,
+);
+
+// Preview the exact monochrome bitmap
+final preview = PrintableWidgetPreview(job: job);
+
+// Compile the same immutable raster to printer command bytes
+final Uint8List bytes = job.compile(PreviewByteProtocol.escpos);
+```
+
+Capture width is independent of screen DPR and must be divisible by 8 (up to 2048 dots). Memory is bounded to 2 million pixels by default (max 4 million / 8192 rows). Barcode scanability still requires a physical scan test.
+
+---
+
+## Raw Byte-Stream Preview (`previewFromBytes`)
+
+Inspect already-generated **TSC/TSPL, CPCL, ESC/POS, or single-label ZPL `^GFA` raster** byte streams before printing or displaying them in a merchant UI:
+
+```dart
+final result = previewFromBytes(
+  rawBytes,
+  protocol: PreviewByteProtocol.tsc, // or omit for header-based auto-detect
+  printerProfile: calibratedProfile, // optional exact DPI, polarity & head width
+);
+if (result.fidelity != PreviewFidelity.failed && result.scene != null) {
+  final svg = renderPreviewScene(result.scene!);
+}
+```
+
+`previewFromBytes` is a **simulated preview**, not hardware emulation. Check `result.fidelity` (`complete`, `partial`, `failed`) and surface `result.diagnostics` when previewing partial streams.
+
+---
+
+## Print Preflight & Safe Batch Printing
+
+Use `preflightPrintJob(bytes, protocol: ..., printerProfile: ...)` to inspect raw TSPL, CPCL, ESC/POS, and ZPL jobs before sending. It reports parser fidelity, clipping and barcode/QR layout advisories, plus planned chunks and minimum pacing via `planPrintTransfer`. Use `inspectPrintScene` for an already-resolved preview from any AST protocol. These are simulated diagnostics, not physical scan or print verification.
+
+```dart
+final report = preflightPrintJob(
+  bytes,
+  protocol: PreviewByteProtocol.tsc,
+  printerProfile: profile,
+  measuredBytesPerSecond: 3200, // optional, from your measured transport
+);
+
+final batch = await writePrintBatch(
+  transport,
+  [deliveryLabelBytes, productLabelBytes],
+  chunks: report.transfer.chunks,
+  onProgress: (p) => print('${p.acceptedJobs}/${p.totalJobs}'),
+);
+if (!batch.completed) {
+  final failure = batch.failure!;
+  print('Stopped at job ${failure.jobIndex}: ${failure.kind.name}');
+}
+```
+
+For single non-idempotent prints, use `writePrintJob` instead of the legacy `writeWithRetry`. No uncertain physical write is automatically replayed; accepted bytes are not proof of paper output.
+
+---
+
+## Printhead Calibration & Opt-In Native Rendering
+
+`createPrintCalibrationTarget(widthDots: 576, dpi: 203)` creates a 40 mm-high raster with ruler ticks, edge fiducials, fine lines, QR, and Code 128. Compile the exact raster with `target.compile(protocol)` and measure both axes on real paper before updating your printer profile.
+
+`planNativeRendering` compares an explicitly authored Latin text/Code 128 job with your equivalent raster. Keep Khmer and complex widgets in the raster path. Native selection is disabled until the exact printer/media combination is physically verified; opt-in candidate inspection does not select or send native bytes. The example app includes both **Calibration** and **Widget Preview → Native comparison**.
+
+---
+
 ## Documentation
 
 - [Getting Started](docs/getting-started.md) — Installation, package choice, and 60-second quick start.
@@ -295,7 +388,11 @@ try {
 - [Character Encodings](docs/encoding.md) — Code pages, Euro symbol (€), Cyrillic, Turkish, and UTF-8.
 - [Raw Bytes Passthrough](docs/raw-bytes.md) — Safe binary and ASCII escape sequence injection.
 - [Images & Raster](docs/images-raster.md) — 1-bit monochrome bitmaps, dithering algorithms, and protocol framing.
-- [Transport & Retries](docs/transport.md) — `PrinterTransport` interface, chunked writes, and retry backoff.
+- [Transport & Retries](docs/transport.md) — `PrinterTransport` interface, chunked writes, `writePrintJob`, and `writePrintBatch`.
+- [Merchant Integration](docs/merchant-integration.md) — Merchant-safe preview, approval, and delivery workflows.
+- [Print Calibration](docs/print-calibration.md) — Printable 203/300-DPI calibration targets and pitch measurement.
+- [Native Rendering](docs/native-rendering.md) — Opt-in native text/Code 128 planning vs raster fallback.
+- [Version 1.5.0 Release Guide](docs/releases/1.5.0.md) — Preflight, ordered batches, printable widgets, and publish notes.
 - [Hardware Validation](docs/validation.md) — 3-level verification methodology and offline CLI harness.
 - [Compatibility Matrix](docs/compatibility.md) — Tested physical devices, capability records, and evidence.
 - [Protocol Guides](docs/protocols/):
@@ -312,20 +409,6 @@ try {
 
 ---
 
-## Print preflight and safe batch printing (1.5)
-
-Use `preflightPrintJob(bytes, protocol: ..., printerProfile: ...)` to inspect
-raw TSPL, CPCL, ESC/POS and ZPL jobs before sending. It reports parser fidelity,
-clipping and barcode layout advisories, plus planned chunks and minimum pacing.
-Use `inspectPrintScene` for an already-resolved preview from any AST protocol.
-These are simulated diagnostics, not physical scan or print verification.
-
-Use `writePrintBatch(transport, jobs, onProgress: ...)` to send explicit jobs
-in order and stop at the first failure. No uncertain physical write is
-automatically replayed; accepted bytes are not proof of paper output.
-
-[Version 1.5.0 guide](docs/releases/1.5.0.md).
-
 ## Credits & Acknowledgments
 
 This project is a Dart & Flutter implementation inspired by and based on the original TypeScript SDK [portakal](https://github.com/productdevbook/portakal) created by [@productdevbook](https://github.com/productdevbook). Special thanks to the original author and contributors for their outstanding work on universal thermal and label printer SDK architecture.
@@ -335,19 +418,3 @@ This project is a Dart & Flutter implementation inspired by and based on the ori
 ## License
 
 MIT License - see [LICENSE](LICENSE).
-
-
-### Calibration and opt-in native rendering (1.5.0)
-
-`createPrintCalibrationTarget(widthDots: 576, dpi: 203)` creates a
-40 mm-high raster with ruler ticks, edge fiducials, fine lines and two
-scannable codes. Compile the exact raster with `target.compile(protocol)`;
-measure both axes on real paper before changing your profile.
-
-`planNativeRendering` compares an explicitly authored Latin text/Code 128
-job with your equivalent raster. Keep Khmer and complex widgets in the
-raster path. Native selection is disabled until the exact printer/media
-combination is physically verified; opt-in candidate inspection does not
-select or send native bytes. The example includes Calibration and Widget
-Preview → Native comparison. See [calibration guidance](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/print-calibration.md)
-and [native rendering guidance](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/native-rendering.md).

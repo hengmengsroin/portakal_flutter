@@ -294,10 +294,10 @@ Future<PrintBatchResult> writePrintBatch(
   var acceptedJobs = 0;
   var acceptedBytes = 0;
   PrintBatchProgress progress() => PrintBatchProgress(
-    acceptedJobs: acceptedJobs,
-    totalJobs: payloads.length,
-    acceptedBytes: acceptedBytes,
-  );
+        acceptedJobs: acceptedJobs,
+        totalJobs: payloads.length,
+        acceptedBytes: acceptedBytes,
+      );
 
   for (var i = 0; i < payloads.length; i++) {
     final bytes = payloads[i];
@@ -317,9 +317,8 @@ Future<PrintBatchResult> writePrintBatch(
               ? PrintBatchFailureKind.outcomeUnknown
               : PrintBatchFailureKind.rejectedBeforeWrite,
           jobIndex: i,
-          bytesAcceptedByTransport: uncertain
-              ? error.bytesAcceptedByTransport
-              : 0,
+          bytesAcceptedByTransport:
+              uncertain ? error.bytesAcceptedByTransport : 0,
           cause: error,
         ),
       );

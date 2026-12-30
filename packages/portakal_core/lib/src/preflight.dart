@@ -25,50 +25,50 @@ _Bounds _box(double x, double y, double w, double h, [int rotation = 0]) {
 }
 
 _Bounds? _bounds(PreviewItem item) => switch (item) {
-  PreviewBitmapItem() => _box(item.x, item.y, item.width, item.height),
-  PreviewQrItem() => _box(
-    item.x,
-    item.y,
-    item.width,
-    item.height,
-    item.rotation,
-  ),
-  PreviewBarcodeItem() => _box(
-    item.x,
-    item.y,
-    item.width,
-    item.height,
-    item.rotation,
-  ),
-  PreviewPlaceholderItem() => _box(
-    item.x,
-    item.y,
-    item.width,
-    item.height,
-    item.rotation,
-  ),
-  PreviewRectItem() => _box(item.x, item.y, item.width, item.height),
-  PreviewLineItem() => (
-    left: math.min(item.x1, item.x2),
-    top: math.min(item.y1, item.y2),
-    right: math.max(item.x1, item.x2),
-    bottom: math.max(item.y1, item.y2),
-  ),
-  PreviewCircleItem() => _box(
-    item.cx - item.radius,
-    item.cy - item.radius,
-    item.radius * 2,
-    item.radius * 2,
-  ),
-  PreviewOvalItem() => _box(
-    item.cx - item.rx,
-    item.cy - item.ry,
-    item.rx * 2,
-    item.ry * 2,
-  ),
-  // Printer-resident font metrics are not authoritative. Check anchors only.
-  PreviewTextItem() => _box(item.x, item.y, 0, 0),
-};
+      PreviewBitmapItem() => _box(item.x, item.y, item.width, item.height),
+      PreviewQrItem() => _box(
+          item.x,
+          item.y,
+          item.width,
+          item.height,
+          item.rotation,
+        ),
+      PreviewBarcodeItem() => _box(
+          item.x,
+          item.y,
+          item.width,
+          item.height,
+          item.rotation,
+        ),
+      PreviewPlaceholderItem() => _box(
+          item.x,
+          item.y,
+          item.width,
+          item.height,
+          item.rotation,
+        ),
+      PreviewRectItem() => _box(item.x, item.y, item.width, item.height),
+      PreviewLineItem() => (
+          left: math.min(item.x1, item.x2),
+          top: math.min(item.y1, item.y2),
+          right: math.max(item.x1, item.x2),
+          bottom: math.max(item.y1, item.y2),
+        ),
+      PreviewCircleItem() => _box(
+          item.cx - item.radius,
+          item.cy - item.radius,
+          item.radius * 2,
+          item.radius * 2,
+        ),
+      PreviewOvalItem() => _box(
+          item.cx - item.rx,
+          item.cy - item.ry,
+          item.rx * 2,
+          item.ry * 2,
+        ),
+      // Printer-resident font metrics are not authoritative. Check anchors only.
+      PreviewTextItem() => _box(item.x, item.y, 0, 0),
+    };
 
 bool _outside(_Bounds b, double w, double h) =>
     !b.left.isFinite ||
@@ -248,9 +248,9 @@ PrintSceneInspection inspectPrintScene(
           }
           final overlap = other is PreviewTextItem
               ? other.x > b.left &&
-                    other.x < b.right &&
-                    other.y > b.top &&
-                    other.y < b.bottom
+                  other.x < b.right &&
+                  other.y > b.top &&
+                  other.y < b.bottom
               : _intersects(b, ob);
           if (overlap) {
             risk(
@@ -326,8 +326,7 @@ PrintTransferPlan planPrintTransfer(
   double? measuredBytesPerSecond,
 }) {
   if (byteCount < 0) throw ArgumentError.value(byteCount, 'byteCount');
-  final selected =
-      chunks ??
+  final selected = chunks ??
       ChunkOptions(
         chunkSize: printerProfile?.chunkSize ?? math.max(byteCount, 1),
         chunkDelay: printerProfile?.chunkDelayMs,

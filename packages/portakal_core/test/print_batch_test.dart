@@ -88,9 +88,13 @@ void main() {
     // Explicit recovery can start a new unrelated job; no persistent lock.
     await sink.disconnect();
     expect(
-      (await writePrintBatch(sink, [
-        bytes([9]),
-      ], connectionRetry: retry)).completed,
+      (await writePrintBatch(
+              sink,
+              [
+                bytes([9]),
+              ],
+              connectionRetry: retry))
+          .completed,
       isTrue,
     );
     expect(sink.received.last, [9]);
@@ -100,10 +104,13 @@ void main() {
     'pre-write connection rejection and invalid input are distinct',
     () async {
       final sink = Sink()..rejectConnect = true;
-      final result = await writePrintBatch(sink, [
-        bytes([1]),
-        bytes([2]),
-      ], connectionRetry: retry);
+      final result = await writePrintBatch(
+          sink,
+          [
+            bytes([1]),
+            bytes([2]),
+          ],
+          connectionRetry: retry);
       expect(result.failure!.kind, PrintBatchFailureKind.rejectedBeforeWrite);
       expect(result.failure!.bytesAcceptedByTransport, 0);
       expect(result.notStartedJobs, 1);
@@ -141,10 +148,13 @@ void main() {
 
   test('throwing UI progress observer cannot cause replay', () async {
     final sink = Sink();
-    final result = await writePrintBatch(sink, [
-      bytes([1]),
-      bytes([2]),
-    ], onProgress: (_) => throw StateError('UI disposed'));
+    final result = await writePrintBatch(
+        sink,
+        [
+          bytes([1]),
+          bytes([2]),
+        ],
+        onProgress: (_) => throw StateError('UI disposed'));
     expect(result.completed, isTrue);
     expect(sink.received, [
       [1],

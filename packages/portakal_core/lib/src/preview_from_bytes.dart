@@ -817,7 +817,8 @@ void _appendTsplStateAndJobDiagnostics(
     'BACKUP': 'Reverse paper movement not simulated; verify physical output.',
     'FORMFEED': 'Label advance depends on the configured media sensor.',
     'HOME': 'Paper homing depends on the configured media sensor.',
-    'LIMITFEED': 'Feed limit not simulated; verify printer sensor configuration.',
+    'LIMITFEED':
+        'Feed limit not simulated; verify printer sensor configuration.',
     'CUT': 'Cut position and cutter availability require a physical printer.',
   };
   for (final cmd in parsed.commands) {
@@ -994,18 +995,23 @@ void _appendCpclLineDiagnostics(
     final line = lines[i].trim();
     if (line.isEmpty) continue;
     if (line.startsWith('! ') || line.startsWith('PAGE-WIDTH')) continue;
-    if (RegExp(r'^TEXT\s+\d{1,4}\s+\d{1,4}\s+\d{1,5}\s+\d{1,5} .+$').hasMatch(line)) {
-      diagnostics.add(const PreviewDiagnostic(code: 'approximated',
-        command: 'TEXT', message: 'Native CPCL font geometry is approximate.'));
+    if (RegExp(r'^TEXT\s+\d{1,4}\s+\d{1,4}\s+\d{1,5}\s+\d{1,5} .+$')
+        .hasMatch(line)) {
+      diagnostics.add(const PreviewDiagnostic(
+          code: 'approximated',
+          command: 'TEXT',
+          message: 'Native CPCL font geometry is approximate.'));
       continue;
     }
     final barcode = RegExp(
       r'^BARCODE 128 [1-6] 2 (\d{1,4}) \d{1,5} \d{1,5} [A-Z0-9-]{1,24}$',
     ).firstMatch(line);
     if (barcode != null && int.parse(barcode.group(1)!) > 0) {
-      diagnostics.add(const PreviewDiagnostic(code: 'approximated',
-        command: 'BARCODE', message: 'Code 128 preview uses the software Code Set B '
-            'pattern; native firmware may choose another code set.'));
+      diagnostics.add(const PreviewDiagnostic(
+          code: 'approximated',
+          command: 'BARCODE',
+          message: 'Code 128 preview uses the software Code Set B '
+              'pattern; native firmware may choose another code set.'));
       continue;
     }
     if (RegExp(r'^TEXT(?:90|180|270)?\s').hasMatch(line)) continue;

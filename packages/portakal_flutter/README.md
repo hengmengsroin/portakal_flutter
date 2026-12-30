@@ -2,9 +2,10 @@
 
 Flutter integration package for **Portakal**, the universal thermal and label printer SDK.
 
-- Provides the `LabelPreview` widget to visually render and preview label layouts before sending command streams to physical hardware.
-- Supports the **Preview-Before-Print** workflow: resolve a label once into an immutable `ResolvedLabel`, review the preview widget, and compile that exact same resolved job for printing.
-- Re-exports the complete pure-Dart `portakal_core` engine — universal AST builder, 9 protocol compilers, 9 native protocol builders, 9 parsers, encodings, and dithering.
+- Provides the `LabelPreview` widget to visually render and preview label layouts (supporting all `BoxFit` modes, bounded metadata, and crisp unsmoothed bitmap/barcode/QR painting) before sending command streams to physical hardware.
+- Provides `capturePrintableWidget` and `PrintableWidgetPreview` for bounded single-capture printing of mounted Flutter widgets (including Khmer, CJK, and complex layouts) to ESC/POS, TSPL, CPCL, or ZPL.
+- Supports the **Preview-Before-Print** workflow: resolve a label once into an immutable `ResolvedLabel` (with `ResolvedLabel.snapshot()` buffer protection), review the preview widget, and compile that exact same resolved job for printing.
+- Re-exports the complete pure-Dart `portakal_core` engine — universal AST & Hybrid Layout DX (`sequentialLabel`, `row`, `table`, `divider`), 9 protocol compilers, 9 native protocol builders, 9 parsers, `previewFromBytes` with calibrated profiles, `preflightPrintJob`, `inspectPrintScene`, `planPrintTransfer`, merchant-safe `writePrintJob` / `writePrintBatch`, `createPrintCalibrationTarget`, `planNativeRendering`, encodings, and dithering.
 - Re-exports `portakal_core` with `ReceiptColumn` collision shielding (`hide Column`), ensuring zero namespace conflict with Flutter's built-in `Column` widget.
 
 ---
@@ -209,52 +210,27 @@ Widget buildReceiptView() {
 
 ---
 
-## Documentation & References
-
-- [Getting Started Guide](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/getting-started.md)
-- [Architecture & Concepts](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/concepts.md)
-- [Universal LabelBuilder Reference](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/universal-builder.md)
-- [Native Protocol Builders](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/native-builders.md)
-- [Character Encodings & Code Pages](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/encoding.md)
-- [Raw Bytes Passthrough](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/raw-bytes.md)
-- [Images & Raster Graphics](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/images-raster.md)
-- [Transport & Retries](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/transport.md)
-- [Hardware Validation Framework](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/validation.md)
-- [Hardware Compatibility Matrix](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/compatibility.md)
-- [Migration Guide (pre-1.0 to 1.0)](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/migration/pre-1.0-to-1.0.md)
-- [Issue Tracker](https://github.com/hengmengsroin/portakal_flutter/issues)
-
----
-
-## Print preflight and safe batch printing (1.5)
+## Print Preflight & Safe Batch Printing
 
 Use `preflightPrintJob(bytes, protocol: ..., printerProfile: ...)` to inspect
-raw TSPL, CPCL, ESC/POS and ZPL jobs before sending. It reports parser fidelity,
-clipping and barcode layout advisories, plus planned chunks and minimum pacing.
+raw TSPL, CPCL, ESC/POS, and ZPL jobs before sending. It reports parser fidelity,
+clipping and barcode/QR layout advisories, plus planned chunks and minimum pacing.
 Use `inspectPrintScene` for an already-resolved preview from any AST protocol.
 These are simulated diagnostics, not physical scan or print verification.
 
 Use `writePrintBatch(transport, jobs, onProgress: ...)` to send explicit jobs
-in order and stop at the first failure. No uncertain physical write is
-automatically replayed; accepted bytes are not proof of paper output.
+in order and stop at the first failure. For single non-idempotent prints, use
+`writePrintJob`. No uncertain physical write is automatically replayed; accepted
+bytes are not proof of paper output.
 
-[Version 1.5.0 guide](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/releases/1.5.0.md).
-
-## Credits & Acknowledgments
-
-Portakal for Flutter is part of the Portakal ecosystem, inspired by and ported from the original TypeScript [portakal](https://github.com/productdevbook/portakal) SDK created by [@productdevbook](https://github.com/productdevbook). Special thanks to the original author and contributors.
+See the [Version 1.5.0 release guide](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/releases/1.5.0.md).
 
 ---
 
-## License
-
-MIT License - see [LICENSE](LICENSE).
-
-
-### Calibration and opt-in native rendering (1.5.0)
+## Printhead Calibration & Opt-In Native Rendering
 
 `createPrintCalibrationTarget(widthDots: 576, dpi: 203)` creates a
-40 mm-high raster with ruler ticks, edge fiducials, fine lines and two
+40 mm-high raster with ruler ticks, edge fiducials, fine lines, and two
 scannable codes. Compile the exact raster with `target.compile(protocol)`;
 measure both axes on real paper before changing your profile.
 
@@ -265,3 +241,36 @@ combination is physically verified; opt-in candidate inspection does not
 select or send native bytes. The example includes Calibration and Widget
 Preview → Native comparison. See [calibration guidance](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/print-calibration.md)
 and [native rendering guidance](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/native-rendering.md).
+
+---
+
+## Documentation & References
+
+- [Getting Started Guide](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/getting-started.md)
+- [Architecture & Concepts](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/concepts.md)
+- [Universal LabelBuilder Reference](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/universal-builder.md)
+- [Native Protocol Builders](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/native-builders.md)
+- [Character Encodings & Code Pages](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/encoding.md)
+- [Raw Bytes Passthrough](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/raw-bytes.md)
+- [Images & Raster Graphics](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/images-raster.md)
+- [Transport & Retries](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/transport.md)
+- [Merchant Integration Guide](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/merchant-integration.md)
+- [Print Calibration Guide](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/print-calibration.md)
+- [Native Rendering Guide](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/native-rendering.md)
+- [Version 1.5.0 Release Guide](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/releases/1.5.0.md)
+- [Hardware Validation Framework](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/validation.md)
+- [Hardware Compatibility Matrix](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/compatibility.md)
+- [Migration Guide (pre-1.0 to 1.0)](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/migration/pre-1.0-to-1.0.md)
+- [Issue Tracker](https://github.com/hengmengsroin/portakal_flutter/issues)
+
+---
+
+## Credits & Acknowledgments
+
+Portakal for Flutter is part of the Portakal ecosystem, inspired by and ported from the original TypeScript [portakal](https://github.com/productdevbook/portakal) SDK created by [@productdevbook](https://github.com/productdevbook). Special thanks to the original author and contributors.
+
+---
+
+## License
+
+MIT License - see [LICENSE](LICENSE).
