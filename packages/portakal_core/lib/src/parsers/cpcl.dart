@@ -65,6 +65,42 @@ CPCLParseResult _parseCPCL(
       continue;
     }
 
+    // Standard CPCL TEXT carries inline data on the same line.
+    final inline =
+        RegExp(r'^TEXT\s+(\d{1,4})\s+(\d{1,4})\s+(\d{1,5})\s+(\d{1,5}) (.+)$')
+            .firstMatch(line);
+    if (inline != null) {
+      elements.add(TextElement(
+          content: inline.group(5)!,
+          options: TextOptions(
+            x: int.parse(inline.group(3)!),
+            y: int.parse(inline.group(4)!),
+            font: inline.group(1),
+            size: int.parse(inline.group(2)!),
+          )));
+      continue;
+    }
+
+    // Map only the known horizontal, numeric-ratio Code 128 subset.
+    // The command's x is the start of ink, so include its quiet zone to
+    // the left in the preview footprint (negative extent flags clipping).
+    final barcode = RegExp(
+      r'^BARCODE 128 ([1-6]) 2 (\d{1,4}) (\d{1,5}) (\d{1,5}) ([A-Z0-9-]{1,24})$',
+    ).firstMatch(line);
+    if (barcode != null && int.parse(barcode.group(2)!) > 0) {
+      final module = int.parse(barcode.group(1)!);
+      elements.add(BarcodeElement(
+          content: barcode.group(5)!,
+          options: BarcodeOptions(
+            x: int.parse(barcode.group(3)!) - 10 * module,
+            y: int.parse(barcode.group(4)!),
+            height: int.parse(barcode.group(2)!),
+            type: '128',
+            narrow: module,
+          )));
+      continue;
+    }
+
     // TEXT font size x y  (content on next line)
     final textMatch = RegExp(
       r'^(TEXT(?:90|180|270)?)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)$',

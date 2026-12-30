@@ -24,6 +24,9 @@ export 'src/preview_scene.dart';
 export 'src/preview_from_bytes.dart';
 export 'src/validate.dart';
 export 'src/preflight.dart';
+export 'src/print_bitmap.dart';
+export 'src/print_calibration.dart';
+export 'src/native_rendering.dart';
 
 // Cross-compilation & Markup
 export 'src/convert.dart';

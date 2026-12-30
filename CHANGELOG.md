@@ -2,6 +2,10 @@
 
 ## 1.5.0
 
+- Add printable 203/300-DPI calibration targets with exact dot geometry, rulers, edge marks, fine lines, QR and Code 128; expose measured pitch as advisory only.
+- Add opt-in native text/Code 128 planning and unverified candidate inspection, preserving immutable raster fallback for Khmer and complex content.
+- Improve ESC/POS cut framing, feed diagnostics, Code Set B and aligned barcode/text preview; map the supported CPCL inline text and Code 128 subset. Printer-specific mechanics remain unverified.
+
 - Public preflight for raw TSPL, CPCL, ESC/POS, and ZPL jobs with clipping, barcode/QR layout advisories, bounded inspection, parser fidelity, and transfer planning.
 - Safe ordered batch transmission using existing connection-only retry logic; stop on the first failure, report acknowledged jobs and uncertain chunk counts, and never automatically replay.
 - Print Lab reuses the SDK's geometry diagnostics and transfer plan. Existing bytes, builders and profiles remain compatible.

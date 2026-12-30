@@ -1,5 +1,9 @@
 ## 1.5.0
 
+- Add printable 203/300-DPI calibration targets with exact dot geometry, rulers, edge marks, fine lines, QR and Code 128; expose measured pitch as advisory only.
+- Add opt-in native text/Code 128 planning and unverified candidate inspection, preserving immutable raster fallback for Khmer and complex content.
+- Improve ESC/POS cut framing, feed diagnostics, Code Set B and aligned barcode/text preview; map the supported CPCL inline text and Code 128 subset. Printer-specific mechanics remain unverified.
+
 - Correct native barcode center/right anchors, including rotated barcode previews, without changing transmitted bytes.
 
 - Add public `inspectPrintScene`, `preflightPrintJob`, and `planPrintTransfer` with structured advisory diagnostics, clipping, barcode layout checks and transfer sizing.
