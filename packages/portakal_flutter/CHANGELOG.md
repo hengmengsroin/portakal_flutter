@@ -1,5 +1,9 @@
 ## 1.5.0
 
+- Add printable 203/300-DPI calibration targets with exact dot geometry, rulers, edge marks, fine lines, QR and Code 128; expose measured pitch as advisory only.
+- Add opt-in native text/Code 128 planning and unverified candidate inspection, preserving immutable raster fallback for Khmer and complex content.
+- Improve ESC/POS cut framing, feed diagnostics, Code Set B and aligned barcode/text preview; map the supported CPCL inline text and Code 128 subset. Printer-specific mechanics remain unverified.
+
 - Add bounded single-capture Flutter widget-to-monochrome printing and immutable raster preview with four native protocols.
 - Correct scaled center/right text positioning and multi-line alignment; use crisp, unsmoothed bitmap/barcode/QR painting.
 

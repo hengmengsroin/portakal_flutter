@@ -620,14 +620,14 @@ PreviewFromBytesResult _previewEscpos(
   PrinterProfile? profile,
 ) {
   final dpi = profile?.dpi ?? 203;
-  final parsed = parseESCPOS(data);
+  final width = profile?.dotsPerLine ?? toDots(receiptWidthMm, Unit.mm, dpi);
+  final parsed = parseESCPOS(data, receiptWidthDots: width);
   _mapEscposParserWarnings(parsed, diagnostics);
   if (parsed.unrecoverableFramingError) {
     return _framingFailedResult(diagnostics, protocol);
   }
   _appendEscposCommandDiagnostics(parsed, diagnostics);
 
-  final width = profile?.dotsPerLine ?? toDots(receiptWidthMm, Unit.mm, dpi);
   diagnostics.add(
     PreviewDiagnostic(
       code: 'approximated',
@@ -812,6 +812,13 @@ void _appendTsplStateAndJobDiagnostics(
     'SHIFT': 'SHIFT offset not applied in byte-stream preview.',
     'CODEPAGE': 'CODEPAGE selection not applied to text metrics.',
     'CLS': 'CLS canvas reset not simulated; elements accumulate in preview.',
+    'FEED': 'Explicit paper feed not simulated; verify media movement.',
+    'BACKFEED': 'Reverse paper feed not simulated; verify media movement.',
+    'BACKUP': 'Reverse paper movement not simulated; verify physical output.',
+    'FORMFEED': 'Label advance depends on the configured media sensor.',
+    'HOME': 'Paper homing depends on the configured media sensor.',
+    'LIMITFEED': 'Feed limit not simulated; verify printer sensor configuration.',
+    'CUT': 'Cut position and cutter availability require a physical printer.',
   };
   for (final cmd in parsed.commands) {
     final msg = unapplied[cmd.cmd];
@@ -987,6 +994,20 @@ void _appendCpclLineDiagnostics(
     final line = lines[i].trim();
     if (line.isEmpty) continue;
     if (line.startsWith('! ') || line.startsWith('PAGE-WIDTH')) continue;
+    if (RegExp(r'^TEXT\s+\d{1,4}\s+\d{1,4}\s+\d{1,5}\s+\d{1,5} .+$').hasMatch(line)) {
+      diagnostics.add(const PreviewDiagnostic(code: 'approximated',
+        command: 'TEXT', message: 'Native CPCL font geometry is approximate.'));
+      continue;
+    }
+    final barcode = RegExp(
+      r'^BARCODE 128 [1-6] 2 (\d{1,4}) \d{1,5} \d{1,5} [A-Z0-9-]{1,24}$',
+    ).firstMatch(line);
+    if (barcode != null && int.parse(barcode.group(1)!) > 0) {
+      diagnostics.add(const PreviewDiagnostic(code: 'approximated',
+        command: 'BARCODE', message: 'Code 128 preview uses the software Code Set B '
+            'pattern; native firmware may choose another code set.'));
+      continue;
+    }
     if (RegExp(r'^TEXT(?:90|180|270)?\s').hasMatch(line)) continue;
     if (line.startsWith('BOX ') || line.startsWith('LINE ')) continue;
     if (!RegExp(r'^[A-Za-z]').hasMatch(line)) continue;
@@ -1022,6 +1043,7 @@ const _escposNonVisual = {
   'ESC p',
   'GS !',
   'GS V',
+  'GS f',
   'DLE EOT',
 };
 
@@ -1073,6 +1095,24 @@ void _appendEscposCommandDiagnostics(
   List<PreviewDiagnostic> diagnostics,
 ) {
   for (final cmd in parsed.commands) {
+    if (cmd.name == 'ESC J' || cmd.name == 'ESC d') {
+      diagnostics.add(PreviewDiagnostic(
+        code: 'approximated',
+        command: cmd.name,
+        message: cmd.name == 'ESC J'
+            ? 'Paper feed: ${cmd.params['motionUnits']} motion units, '
+                'simulated at one dot per unit; device motion may differ.'
+            : 'Paper feed: ${cmd.params['lines']} lines, simulated at '
+                '12 dots per line; device line spacing may differ.',
+      ));
+    } else if (cmd.name == 'GS V') {
+      diagnostics.add(const PreviewDiagnostic(
+        code: 'limitation',
+        command: 'GS V',
+        message: 'Cut/feed position and cutter availability depend on the '
+            'physical printer. No cut is simulated.',
+      ));
+    }
     if (_escposNonVisual.contains(cmd.name)) continue;
   }
 }

@@ -25,7 +25,10 @@ class ESCPOSParseResult {
 }
 
 /// Parse ESC/POS binary data.
-ESCPOSParseResult parseESCPOS(Uint8List data) {
+ESCPOSParseResult parseESCPOS(Uint8List data, {int? receiptWidthDots}) {
+  if (receiptWidthDots != null && receiptWidthDots <= 0) {
+    throw ArgumentError.value(receiptWidthDots, 'receiptWidthDots');
+  }
   final commands = <ESCPOSCommand>[];
   final elements = <LabelElement>[];
   final warnings = <String>[];
@@ -91,6 +94,23 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
           }
           i += 3;
           continue;
+        case 0x4A: // ESC J (print and feed motion units)
+        case 0x64: // ESC d (print and feed lines)
+          final name = next == 0x4A ? 'ESC J' : 'ESC d';
+          if (i + 2 >= data.length) {
+            warnings.add('unrecoverable: $name feed parameter is missing.');
+            unrecoverable = true;
+            break parseLoop;
+          }
+          final n = data[i + 2];
+          commands.add(ESCPOSCommand(name: name, params: {
+            next == 0x4A ? 'motionUnits' : 'lines': n,
+          }));
+          // Approximate standard-mode blank feed only. Firmware motion units
+          // and line spacing are device-specific. Explicitly report that risk.
+          receiptY += next == 0x4A ? n : n * 12;
+          i += 3;
+          continue;
         case 0x70: // ESC p (cash drawer)
           if (i + 4 < data.length) {
             commands.add(
@@ -128,22 +148,31 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
           i += 3;
           continue;
         case 0x56: // GS V (cut)
-          if (i + 3 < data.length) {
-            commands.add(
-              ESCPOSCommand(
-                name: 'GS V',
-                params: {'mode': data[i + 2], 'feed': data[i + 3]},
-              ),
-            );
+          if (i + 2 >= data.length) {
+            warnings.add('unrecoverable: GS V cut header incomplete.');
+            unrecoverable = true;
+            break parseLoop;
+          }
+          final mode = data[i + 2];
+          if (const {0, 1, 48, 49}.contains(mode)) {
+            commands.add(ESCPOSCommand(name: 'GS V', params: {'mode': mode}));
+            i += 3;
+          } else if (const {65, 66, 97, 98, 103, 104}.contains(mode)) {
+            if (i + 3 >= data.length) {
+              warnings.add('unrecoverable: GS V cut feed parameter missing.');
+              unrecoverable = true;
+              break parseLoop;
+            }
+            commands.add(ESCPOSCommand(name: 'GS V', params: {
+              'mode': mode,
+              'feed': data[i + 3],
+            }));
             i += 4;
           } else {
-            commands.add(
-              ESCPOSCommand(
-                name: 'GS V',
-                params: {'mode': i + 2 < data.length ? data[i + 2] : 0},
-              ),
-            );
-            i += 3;
+            warnings
+                .add('unrecoverable: GS V cut mode $mode is not supported.');
+            unrecoverable = true;
+            break parseLoop;
           }
           continue;
         case 0x68: // GS h (barcode height)
@@ -164,12 +193,22 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
           }
           i += 3;
           continue;
+        case 0x66: // GS f (barcode HRI font)
+          if (i + 2 >= data.length) {
+            warnings.add('unrecoverable: GS f HRI font parameter missing.');
+            unrecoverable = true;
+            break parseLoop;
+          }
+          commands
+              .add(ESCPOSCommand(name: 'GS f', params: {'font': data[i + 2]}));
+          i += 3;
+          continue;
         case 0x6B: // GS k (barcode)
           if (i + 3 < data.length) {
             final type = data[i + 2];
             final len = data[i + 3];
             if (i + 4 + len <= data.length) {
-              final bcData = String.fromCharCodes(
+              var bcData = String.fromCharCodes(
                 data.sublist(i + 4, i + 4 + len),
               );
               commands.add(
@@ -184,13 +223,39 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
                   'GS k symbology type $type is not encoded for preview.',
                 );
               }
+              // Native Code 128 Function B starts with a code-set selector,
+              // not literal printed data. Only the supported Code Set B
+              // plain-text subset is decoded; other controls are diagnostic.
+              if (sym == '128' && bcData.startsWith('{B')) {
+                bcData = bcData.substring(2);
+                if (bcData.contains('{')) {
+                  warnings.add('GS k Code 128 set transitions not supported.');
+                  bcData = '';
+                }
+              } else if (sym == '128' && bcData.startsWith('{')) {
+                warnings.add('GS k Code 128 set transitions not supported.');
+                bcData = '';
+              }
               if (sym != null && bcData.isNotEmpty) {
                 final h = barcodeHeight.clamp(1, 255);
                 elements.add(
                   BarcodeElement(
                     content: bcData,
                     options: BarcodeOptions(
-                      x: 0,
+                      x: receiptWidthDots == null
+                          ? 0
+                          : currentAlign == 'center'
+                              ? receiptWidthDots ~/ 2
+                              : currentAlign == 'right'
+                                  ? receiptWidthDots
+                                  : 0,
+                      alignment: receiptWidthDots == null
+                          ? null
+                          : currentAlign == 'center'
+                              ? 2
+                              : currentAlign == 'right'
+                                  ? 3
+                                  : null,
                       y: receiptY,
                       type: sym,
                       height: h,
@@ -299,7 +364,11 @@ ESCPOSParseResult parseESCPOS(Uint8List data) {
             x: 0,
             y: receiptY,
             align: currentAlign,
+            maxWidth: currentAlign == 'center' || currentAlign == 'right'
+                ? receiptWidthDots
+                : null,
             bold: boldOn ? true : null,
+            xScale: widthScale,
             yScale: heightScale,
           ),
         ),

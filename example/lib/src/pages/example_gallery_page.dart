@@ -8,6 +8,7 @@ import 'example_detail_page.dart';
 import 'hardware_validation_page.dart';
 import 'raw_print_lab_page.dart';
 import 'printable_widget_page.dart';
+import 'calibration_page.dart';
 
 /// Main Gallery Home Page displaying all Portakal use cases organized by category.
 class ExampleGalleryPage extends StatefulWidget {
@@ -88,6 +89,20 @@ class _ExampleGalleryPageState extends State<ExampleGalleryPage> {
                         context,
                         MaterialPageRoute(
                           builder: (_) => const PrintableWidgetPage(),
+                        ),
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      key: const Key('open_calibration_button'),
+                      icon: const Icon(Icons.straighten),
+                      label: const Text('Calibration'),
+                      onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => CalibrationPage(
+                            transportFactory: kIsWeb && widget.transport == null
+                                ? null : _hardwareTransport,
+                          ),
                         ),
                       ),
                     ),

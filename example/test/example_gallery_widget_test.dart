@@ -9,6 +9,62 @@ import 'package:example/src/transport/hardware_printer_transport.dart';
 
 void main() {
   group('Example Gallery & Detail Widget Tests', () {
+    testWidgets(
+        'Calibration opens with real dot dimensions and no physical writes',
+        (tester) async {
+      final transport = MockHardwarePrinterTransport();
+      await tester.pumpWidget(
+          MaterialApp(home: ExampleGalleryPage(transport: transport)));
+      await tester.tap(find.byKey(const Key('open_calibration_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Printer calibration'), findsOneWidget);
+      expect(find.textContaining('576 × 320 dots'), findsOneWidget);
+      final button = find.byKey(const Key('calibration_inspect'));
+      await tester.scrollUntilVisible(button, 240,
+          scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text('Virtual Print Lab'), findsOneWidget);
+      expect(transport.transmittedBytes, isEmpty);
+    });
+
+    testWidgets('Native comparison retains raster and inspects candidate only',
+        (tester) async {
+      final transport = MockHardwarePrinterTransport();
+      await tester.pumpWidget(
+          MaterialApp(home: ExampleGalleryPage(transport: transport)));
+      await tester.tap(find.byKey(const Key('open_printable_widget_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('printable_widget_sample')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Native comparison').last);
+      await tester.pumpAndSettle();
+      final capture = find.byKey(const Key('capture_printable_widget'));
+      await tester.ensureVisible(capture);
+      await tester.runAsync(() async {
+        await tester.tap(capture);
+        await tester.pump();
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+      });
+      // Real engine capture completes asynchronously, not in fake time.
+      for (var attempt = 0; attempt < 20; attempt++) {
+        await tester.pump();
+        if (find.textContaining('Actual raster').evaluate().isNotEmpty) break;
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)));
+      }
+      final inspect = find.byKey(const Key('inspect_native_candidate'));
+      await tester.scrollUntilVisible(inspect, 200,
+          scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('raster remains selected'), findsOneWidget);
+      await tester.tap(inspect);
+      await tester.pumpAndSettle();
+      expect(find.text('Virtual Print Lab'), findsOneWidget);
+      expect(transport.transmittedBytes, isEmpty);
+    });
+
     testWidgets('Printable widget lab opens without physical writes',
         (tester) async {
       final transport = MockHardwarePrinterTransport();

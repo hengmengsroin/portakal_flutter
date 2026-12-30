@@ -153,3 +153,19 @@ Portakal Core is part of the Portakal ecosystem, inspired by and ported from the
 ## License
 
 MIT License - see [LICENSE](LICENSE).
+
+
+### Calibration and opt-in native rendering (1.5.0)
+
+`createPrintCalibrationTarget(widthDots: 576, dpi: 203)` creates a
+40 mm-high raster with ruler ticks, edge fiducials, fine lines and two
+scannable codes. Compile the exact raster with `target.compile(protocol)`;
+measure both axes on real paper before changing your profile.
+
+`planNativeRendering` compares an explicitly authored Latin text/Code 128
+job with your equivalent raster. Keep Khmer and complex widgets in the
+raster path. Native selection is disabled until the exact printer/media
+combination is physically verified; opt-in candidate inspection does not
+select or send native bytes. The example includes Calibration and Widget
+Preview → Native comparison. See [calibration guidance](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/print-calibration.md)
+and [native rendering guidance](https://github.com/hengmengsroin/portakal_flutter/blob/main/docs/native-rendering.md).

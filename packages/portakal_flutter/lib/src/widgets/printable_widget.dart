@@ -39,78 +39,8 @@ class PrintableWidgetJob {
     PreviewByteProtocol protocol, {
     bool tsplBitmapInverted = false,
   }) {
-    final rowBytes = _bitmap.bytesPerRow;
-    switch (protocol) {
-      case PreviewByteProtocol.escpos:
-        final printer = EscPosPrinter()..initialize();
-        for (var y = 0; y < heightDots; y += 256) {
-          final rows = math.min(256, heightDots - y);
-          printer.raster(
-            data: Uint8List.sublistView(
-                _bitmap.data, y * rowBytes, (y + rows) * rowBytes),
-            bytesPerRow: rowBytes,
-            height: rows,
-          );
-        }
-        return printer.toBytes();
-      case PreviewByteProtocol.tsc:
-        final data = tsplBitmapInverted
-            ? Uint8List.fromList(
-                [for (final value in _bitmap.data) value ^ 255])
-            : _bitmap.data;
-        return (TscPrinter()
-              ..sizeDots(widthDots, heightDots)
-              ..clear()
-              ..bitmap(
-                x: 0,
-                y: 0,
-                data: data,
-                bytesPerRow: rowBytes,
-                height: heightDots,
-              )
-              ..print())
-            .toBytes();
-      case PreviewByteProtocol.cpcl:
-        final printer = CpclPrinter()
-          ..startPage(hDpi: dpi, vDpi: dpi, heightDots: heightDots)
-          ..pageWidth(widthDots);
-        for (var y = 0; y < heightDots; y += 256) {
-          final rows = math.min(256, heightDots - y);
-          printer.graphic(
-            x: 0,
-            y: y,
-            data: Uint8List.sublistView(
-                _bitmap.data, y * rowBytes, (y + rows) * rowBytes),
-            bytesPerRow: rowBytes,
-            height: rows,
-          );
-        }
-        return (printer
-              ..form()
-              ..print())
-            .toBytes();
-      case PreviewByteProtocol.zpl:
-        final printer = ZplPrinter(encoding: const ZplEncoding.legacy())
-          ..startFormat()
-          ..printWidth(widthDots)
-          ..labelLength(heightDots)
-          ..rawAscii('^LH0,0');
-        for (var y = 0; y < heightDots; y += 256) {
-          final rows = math.min(256, heightDots - y);
-          printer.graphicField(
-            x: 0,
-            y: y,
-            data: Uint8List.sublistView(
-                _bitmap.data, y * rowBytes, (y + rows) * rowBytes),
-            bytesPerRow: rowBytes,
-            height: rows,
-          );
-        }
-        return (printer
-              ..printQuantity()
-              ..endFormat())
-            .toBytes();
-    }
+    return compilePrintBitmap(_bitmap, protocol,
+        dpi: dpi, tsplBitmapInverted: tsplBitmapInverted);
   }
 }
 
